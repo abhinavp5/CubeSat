@@ -1,21 +1,17 @@
-#include "cstdint.h"
-#include "SpaceConfig.h"
-#include "FreeRTOS.h"
 #include "SpaceCan.h"
-#include "Drivers/STM32G4xx_HAL_Driver/Inc/stm32g4xx_hal_fdcan.h"
-#include "main.h"
-#include "Clock.h"
+#include "SpaceConfig.h"
 
 SpaceCan *SpaceCan::instances[2] = {nullptr, nullptr};
-SpaceCan::SpaceCan(FDCAN_HandleTypeDef *hfdcan, uint8_t node_id = 0x05)
+
+SpaceCan::SpaceCan(FDCAN_HandleTypeDef *hfdcan, uint8_t node_id)
 {
-    CAN_ID = node_id;
-    this->hfdcan = &hfdcan;
-    this->initalized = true;
+    this->node_id = node_id;
+    this->hfdcan = hfdcan;
     // setting up correct TX Packet
     txHeader.Identifier = node_id;
     txHeader.IdType = FDCAN_STANDARD_ID;     // 11-bit CAN ID
     txHeader.TxFrameType = FDCAN_DATA_FRAME; // normal data frame
+    txHeader.DataLength = FDCAN_DLC_BYTES_0;
     txHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
     txHeader.BitRateSwitch = FDCAN_BRS_OFF; // no faster data phase
     txHeader.FDFormat = FDCAN_CLASSIC_CAN;  // Classic CAN, NOT CAN-FD
@@ -23,65 +19,76 @@ SpaceCan::SpaceCan(FDCAN_HandleTypeDef *hfdcan, uint8_t node_id = 0x05)
     txHeader.MessageMarker = 0;
     instances[hfdcan->Instance == FDCAN1 ? 0 : 1] = this;
     lock = xSemaphoreCreateMutex();
+    this->rxQueue = xQueueCreate(RX_QUEUE_SIZE, sizeof(CanMsg)) :
 }
 
 SpaceCan *SpaceCan::fromHandle(FDCAN_HandleTypeDef *handle)
 {
     return instances[handle->Instance == FDCAN1 ? 0 : 1];
 }
-uint8_t SpaceCan::Start(uint8_t bus)
+
+uint8_t SpaceCan::start()
 {
+    if (!initialized)
+    {
+        return 1;
+    }
+
     // Setup the filter to only accept to current address (0x05 for Sci Board)
     FDCAN_FilterTypeDef filter{};
     filter.IdType = FDCAN_STANDARD_ID;
     filter.FilterIndex = 0;
     filter.FilterType = FDCAN_FILTER_MASK;
     filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-    filter.FilterID1 = this.node_id; // ID to match
-    filter.FilterID2 = 0x7FF;        // compare all 11 ID bits
+    filter.FilterID1 = node_id; // ID to match
+    filter.FilterID2 = 0x7FF;   // compare all 11 ID bits
 
-    if (HAL_FDCAN_ConfigFilter(&hfdcan1, &filter) != HAL_OK)
+    if (HAL_FDCAN_ConfigFilter(hfdcan, &filter) != HAL_OK)
     {
         return 1;
     }
 
     // Global Filter
-    HAL_FDCAN_ConfigGlobalFilter(
-        &hfdcan,
-        FDCAN_REJECT,
-        FDCAN_REJECT,
-        FDCAN_REJECT_REMOTE,
-        FDCAN_REJECT_REMOTE);
+    if (HAL_FDCAN_ConfigGlobalFilter(
+            hfdcan,
+            FDCAN_REJECT,
+            FDCAN_REJECT,
+            FDCAN_REJECT_REMOTE,
+            FDCAN_REJECT_REMOTE) != HAL_OK)
+    {
+        return 1;
+    }
 
     // Start CAN peripheral
-    if (HAL_FDCAN_Start(&hfdcan) != HAL_OK)
+    if (HAL_FDCAN_Start(hfdcan) != HAL_OK)
     {
         return 1;
     }
 
     // Enable Callback Notifications
     if (HAL_FDCAN_ActivateNotification(
-            &hfdcan1,
+            hfdcan,
             FDCAN_IT_RX_FIFO0_NEW_MESSAGE,
             0) != HAL_OK)
     {
-        Error_Handler();
+        return 1;
     }
 
     return 0;
 }
 
-uint8_t SpaceCan::write(const SeralizedCanMessage *msg)
+uint8_t SpaceCan::write(const CanMsg *msg)
 {
-    if (!initalized)
+    if (!initialized)
     {
         return 1;
     }
-    txHeader.DataLength = bytesToDlc(msg->DataLength);
     xSemaphoreTake(lock, portMAX_DELAY); // Acquire the lock
+    txHeader.Identifier = msg->id;
+    txHeader.DataLength = bytesToDlc(msg->len);
     HAL_StatusTypeDef status =
         HAL_FDCAN_AddMessageToTxFifoQ(
-            &hfdcan,
+            hfdcan,
             &txHeader,
             msg->data);
     xSemaphoreGive(lock);
@@ -92,33 +99,33 @@ uint8_t SpaceCan::write(const SeralizedCanMessage *msg)
     return 0;
 }
 
-uint8_t SpaceCan::read(SerializedCanMessage *msg)
+uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout)
 {
-    if (!initalized)
+    if (!initialized)
     {
         return 1;
     }
-    xSempahoreTake(lock, portMAX_DELAY);
-
-    xSempaphoreGive(lock);
+    return xQueueReceive(this->rxQueue, msg, timeout);
 }
 
 void SpaceCan::handleRxInterrupt()
 {
     FDCAN_RxHeaderTypeDef header{};
-    uint8_t data[8];
+    CanMsg msg{};
 
     if (HAL_FDCAN_GetRxMessage(
-            &hfdcan,
+            hfdcan,
             FDCAN_RX_FIFO0,
             &header,
-            data) != HAL_OK)
+            msg.data) != HAL_OK)
     {
         return;
     }
-
-    // TODO: place the CAN messages in a FreeRTOS queue
+    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+    xQueueSendFromISR(rxQueue, &msg, &xHigherPriorityTaskWoken);
+    portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 }
+
 uint32_t SpaceCan::bytesToDlc(uint8_t len) const
 {
     // Clamp to 8 bytes; extend if you move to CAN FD later.
