@@ -25,4 +25,4 @@ enum class HAB_OPERATIONAL_MODE
     RF_TEST
 };
 
-#endif SPACE_CAN_CONFIG_H /* SPACE_CAN_CONFIG_H */
+#endif /* SPACE_CAN_CONFIG_H */

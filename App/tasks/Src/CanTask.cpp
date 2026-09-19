@@ -1,11 +1,8 @@
 #include "CanTask.h"
-#include "Nodes.h"
 #include "TaskCommon.h"
-#include <cstdint.h>
 
-namespace CanTask
+namespace
 {
-
     void canTask(void *)
     {
         while (1)

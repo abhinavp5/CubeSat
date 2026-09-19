@@ -19,7 +19,7 @@ SpaceCan::SpaceCan(FDCAN_HandleTypeDef *hfdcan, uint8_t node_id)
     txHeader.MessageMarker = 0;
     instances[hfdcan->Instance == FDCAN1 ? 0 : 1] = this;
     lock = xSemaphoreCreateMutex();
-    this->rxQueue = xQueueCreate(RX_QUEUE_SIZE, sizeof(CanMsg)) :
+    this->rxQueue = xQueueCreate(RX_QUEUE_SIZE, sizeof(CanMsg));
 }
 
 SpaceCan *SpaceCan::fromHandle(FDCAN_HandleTypeDef *handle)
