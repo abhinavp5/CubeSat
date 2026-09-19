@@ -40,24 +40,30 @@ add_executable(${CMAKE_PROJECT_NAME})
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
-add_subdirectory()
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
+
 )
 
 # Add sources to executable
+file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/*.c
+)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    ${APP_SOURCES}
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-    Core/Inc,
-
-
+    Core/Inc
+    App
+    App/drivers/Inc
+    App/tasks/Inc
 )
 
 # Add project symbols (macros)
@@ -67,7 +73,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 
 #disable exceptions and RTTI for C++, ad 
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>,
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>
 )
 
 

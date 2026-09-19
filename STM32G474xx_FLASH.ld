@@ -6,7 +6,7 @@
 **
 **  Author		: STM32CubeMX
 **
-**  Abstract    : Linker script for STM32G473VETx series
+**  Abstract    : Linker script for STM32G474VETx series
 **                512Kbytes FLASH and 128Kbytes RAM
 **
 **                Set heap size, stack size and stack location according
