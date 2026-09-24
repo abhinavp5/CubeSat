@@ -60,10 +60,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-    Core/Inc
-    App
     App/drivers/Inc
     App/tasks/Inc
+    Core/Inc
+    App
 )
 
 # Add project symbols (macros)

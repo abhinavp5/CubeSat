@@ -1,0 +1,22 @@
+# clangd config for the STM32G474 firmware.
+#
+# The build uses arm-none-eabi-g++ (Arm GNU Toolchain / libstdc++). clangd is a
+# clang front end, so it cannot guess where GCC keeps its headers -- it must run
+# the driver and ask. That is enabled with --query-driver, which is a
+# command-line flag only and cannot live in this file; see .vscode/settings.json.
+
+CompileFlags:
+  # Pin to the preset build dir that `python3 compile.py` generates, so clangd
+  # never picks up a stale database from a different build tree.
+  CompilationDatabase: build/Debug
+
+  Remove:
+    # GCC-only; clang would write stray .su files during analysis.
+    - -fstack-usage
+    - -fcyclomatic-complexity
+
+Diagnostics:
+  # Firmware headers are pulled in transitively all over the HAL; the
+  # include-cleaner warnings are pure noise here.
+  UnusedIncludes: None
+  MissingIncludes: None
