@@ -25,9 +25,18 @@ bool SPI::_validate_spi_pin() {
   return false; // Invalid Pins were selecteds
 }
 
-void SPI::write(uint8_t *tx_buffer) {}
-void SPI::transfer_start(uint8_t *tx_buffer) {}
+void SPI::write(uint8_t *tx_buffer) {
 
-void SPI::transfer_end() {}
+  // TODO:
+}
+void SPI::transfer_start(uint8_t *tx_buffer) {
+  // TODO:
+}
 
-void SPI::read(uint8_t *tx_buffer, uint8_t *buffer, uint8_t num_bytes) {}
+void SPI::transfer_end() {
+  // TODO:
+}
+
+void SPI::read(uint8_t *tx_buffer, uint8_t *buffer, uint8_t num_bytes) {
+  // TODO:
+}

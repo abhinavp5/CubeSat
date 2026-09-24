@@ -19,7 +19,7 @@ private:
   bool _validate_spi_pin();
 
 public:
-  SPI(Pin MISO, Pin MOSI, Pin sclk);
+  SPI(Pin MISO, Pin MOSI, Pin SCLK);
   void write(uint8_t *tx_buffer);
   void transfer_start(uint8_t *tx_buffer);
   void transfer_end();
