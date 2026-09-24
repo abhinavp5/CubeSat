@@ -2,16 +2,14 @@
 #define PINDEF_H
 
 #include "stm32g474xx.h"
-#include <cstdint>
 
-// One bit per physical package pin (bit = physical pin number - 1).
+#include <stdint.h>
 // This numbering matches the LQFP64 package (STM32G474RETx).
 
-struct Pin
-{
-    GPIO_TypeDef *block;  // ex. GPIOA, GPIOB
-    uint16_t block_mask;  // GPIO_PIN_x, needs 16 bits for pins 8-15
-    uint64_t global_mask; // needs 64 bits for physical pins up to 64
+struct Pin {
+  GPIO_TypeDef *block;  // ex. GPIOA, GPIOB
+  uint64_t block_mask;  // GPIO_PIN_x, needs 16 bits for pins 8-15
+  uint64_t global_mask; // needs 64 bits for physical pins up to 64
 };
 
 // All Pins on the board Ordered by physical pins
