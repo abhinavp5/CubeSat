@@ -42,12 +42,13 @@ private:
   bool _arm_next();
   inline static std::array<I2C *, I2C_INSTANCE_LEN> instance_registry_{
       {nullptr, nullptr, nullptr, nullptr}};
+  static constexpr uint32_t timeoutMS = 25;
 
 public:
   static constexpr uint32_t ERROR_STATE = UINT32_MAX;
   I2C(Pin SDA, Pin SCL);
-  void write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len);
-  void read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len);
+  bool write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len);
+  bool read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len);
   bool start_transfer(uint8_t slave_address, uint16_t reg,
                       uint8_t *payload_storage, uint8_t frame_size);
   void stop_transfer();

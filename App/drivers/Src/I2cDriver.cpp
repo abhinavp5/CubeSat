@@ -28,9 +28,23 @@ I2C::I2C(Pin SDA, Pin SCL) : sda_{SDA}, scl_{SCL} {
   }
   // If it reaches here than not a valid configurations
 }
-void I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {}
+bool I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {
+  if (!initalized_ || slave_address > 0x7f) {
+    return false;
+  }
 
-void I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {}
+  return HAL_I2C_Master_Transmit(hal_, (slave_address << 1), tx_data, data_len,
+                                 timeoutMS) == HAL_OK;
+}
+
+bool I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {
+  if (!initalized_ || slave_address > 0x7f) {
+    return false;
+  }
+
+  return HAL_I2C_Master_Receive(hal_, (slave_address << 1), rx_data, data_len,
+                                timeoutMS) == HAL_OK;
+}
 
 bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,
                          uint8_t *payload_storage, uint8_t frame_size) {
