@@ -6,15 +6,11 @@
 #include <stdint.h>
 
 extern "C" {
-dma_idx_ ^= 1;
-pending_.store(true, std::memory_order_relaxed); // Ensure that the consudmr
-                                                 // does not read from here
-notify = true;
-}
 void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c) {
   // get the instance from the object
   I2C *handle = I2C::handle(hi2c);
   if (handle) {
+
     handle->isr_internal_callback();
   }
 }
@@ -26,12 +22,11 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
   }
 }
 }
-
 I2C::I2C(Pin SDA, Pin SCL) : sda_{SDA}, scl_{SCL} {
   if (_validate_i2c_pins()) {
     initalized_ = true;
   }
-  // If it reaches here than not a valid configuraitons
+  // If it reaches here than not a valid configurations
 }
 void I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {}
 
@@ -40,7 +35,9 @@ void I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {}
 bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,
                          uint8_t *payload_storage, uint8_t frame_size) {
 
-  if (!initalized_ || streaming_) {
+  if (!initalized_ || streaming_ ||
+      HAL_I2C_GetState(hal_) != HAL_I2C_STATE_READY || !payload_storage ||
+      frame_size == 0 || slave_address > 0x7F || reg > 0xFF) {
     return false;
   }
   dev_address_ = slave_address;
@@ -51,6 +48,9 @@ bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,
   dma_idx_ = 0;
   pending_.store(false, std::memory_order_relaxed);
   consumer_ = xTaskGetCurrentTaskHandle();
+  if (consumer_ == nullptr) {
+    return false;
+  }
 
   streaming_ = true;
   if (!_arm_next()) {
@@ -65,7 +65,11 @@ bool I2C::_arm_next() {
                               I2C_MEMADD_SIZE_8BIT, buf_[dma_idx_],
                               frame_size_) == HAL_OK;
 }
-void I2C::stop_transfer() { streaming_ = false; }
+void I2C::stop_transfer() {
+  // Reset State
+  streaming_ = false;
+  // Stop the DMA HAl Transfer
+}
 
 bool I2C::_validate_i2c_pins() {
   uint8_t idx = 0;
@@ -122,7 +126,22 @@ void I2C::isr_internal_callback() {
 void I2C::isr_error_callback() {
   streaming_ = false;
   errors_++;
+
+  if (consumer_ == nullptr) {
+    return;
+  }
+
+  // Notify the Consumer that a fault has occured
+  BaseType_t higherTaskWoken = pdFALSE;
+
+  xTaskNotifyFromISR(consumer_, ERROR_STATE, eSetValueWithOverwrite,
+                     &higherTaskWoken);
+
+  portYIELD_FROM_ISR(higherTaskWoken);
 }
+
+uint16_t I2C::get_errors() const { return errors_; }
+uint16_t I2C::get_overruns() const { return overruns_; }
 
 I2C *I2C::handle(I2C_HandleTypeDef *hi2c) {
   if (hi2c->Instance == I2C1) {

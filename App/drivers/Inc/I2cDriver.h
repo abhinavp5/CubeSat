@@ -29,8 +29,8 @@ private:
   uint16_t mem_address_;
 
   uint8_t *buf_[2] = {nullptr, nullptr};
-  uint8_t frame_size_ = 0;       // size of one slot in bytes
-  volatile uint8_t dma_idx_ = 0; // current slot being written to by DMA
+  uint8_t frame_size_ = 0;           // size of one slot in bytes
+  volatile uint8_t dma_idx_ = 0;     // current slot being written to by DMA
   std::atomic<bool> pending_{false}; // consumer still holds the other slot
   volatile bool streaming_ = false;
   volatile uint16_t errors_ = 0;
@@ -38,20 +38,21 @@ private:
                                    // able to write faster than the consumer
   // Only place into Message Buffer
   TaskHandle_t consumer_ = nullptr;
-
   bool _validate_i2c_pins();
   bool _arm_next();
-
   inline static std::array<I2C *, I2C_INSTANCE_LEN> instance_registry_{
       {nullptr, nullptr, nullptr, nullptr}};
 
 public:
+  static constexpr uint32_t ERROR_STATE = UINT32_MAX;
   I2C(Pin SDA, Pin SCL);
   void write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len);
   void read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len);
   bool start_transfer(uint8_t slave_address, uint16_t reg,
                       uint8_t *payload_storage, uint8_t frame_size);
   void stop_transfer();
+  uint16_t get_errors() const;
+  uint16_t get_overruns() const;
 
   /* Consumer side: idx comes from the task notification value. Call release()
    * once done with the frame so DMA may reuse that slot. */
