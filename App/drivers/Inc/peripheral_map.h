@@ -1,6 +1,7 @@
 #ifndef PERIPHERAL_MAP_H
 #define PERIPHERAL_MAP_H
 
+#include "i2c.h"
 #include "pindef.h"
 #include "stm32g4xx_hal.h"
 #include <array>
@@ -20,6 +21,7 @@ struct i2c_peripheral {
 
 struct valid_i2c_configs {
   I2C_TypeDef *i2c_handle;
+  I2C_HandleTypeDef *hal_handle; // CubeMX handle (&hi2cN) for HAL calls
   uint64_t SDA;
   uint64_t SCL;
 };
@@ -68,13 +70,13 @@ struct valid_usart_configs {
 // Valid Configurations: matches pindef
 inline const std::array<valid_i2c_configs, I2C_INSTANCE_LEN>
     i2c_peripheral_list{
-        {{I2C1, PA14.global_mask | PB7.global_mask | PB9.global_mask,
+        {{I2C1, &hi2c1, PA14.global_mask | PB7.global_mask | PB9.global_mask,
           PA13.global_mask | PA15.global_mask | PB8.global_mask},
-         {I2C2, PA8.global_mask | PF0.global_mask,
+         {I2C2, &hi2c2, PA8.global_mask | PF0.global_mask,
           PA9.global_mask | PC4.global_mask},
-         {I2C3, PB5.global_mask | PC9.global_mask | PC11.global_mask,
+         {I2C3, &hi2c3, PB5.global_mask | PC9.global_mask | PC11.global_mask,
           PA8.global_mask | PC8.global_mask},
-         {I2C4, PB7.global_mask | PC7.global_mask,
+         {I2C4, &hi2c4, PB7.global_mask | PC7.global_mask,
           PA13.global_mask | PC6.global_mask}}};
 
 inline const std::array<valid_spi_configs, SPI_INSTANCE_LEN> spi_peripheral_list{
