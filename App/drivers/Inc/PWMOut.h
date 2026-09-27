@@ -1,8 +1,10 @@
 #ifndef PWM_OUT_H
 #define PWM_OUT_H
 
+#include "FreeRTOS.h"
 #include "peripheral_map.h"
 #include "stm32g4xx_hal.h"
+#include "timers.h"
 #include <array>
 #include <bitset>
 
@@ -24,7 +26,6 @@ private:
   TIM_HandleTypeDef *hal_ = nullptr;
   static inline std::bitset<PWM_INSTANCE_LEN> used_timers;
   static inline std::bitset<MAX_INSTANCES> used_channels;
-  static inline std::array<uint32_t, PWM_INSTANCE_LEN> timer_freq_ = {};
   static inline std::array<TIM_HandleTypeDef *, PWM_INSTANCE_LEN> timer_hal_{};
 
   uint32_t freq_;
