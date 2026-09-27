@@ -19,9 +19,14 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c);
 
 class I2C {
 private:
-  bool initalized_ = false;
+  bool initalized_ = false; // pins valid and peripheral claimed
+  bool hw_ready_ = false;   // init() configured clocks, pins, I2C and DMA
   i2c_peripheral peripheral_{};
-  I2C_HandleTypeDef *hal_ = nullptr; // HAL handle (&hi2cN) used for DMA calls
+  uint8_t index_ = 0;  // 0..3 -> I2C1..I2C4
+  uint8_t sda_af_ = 0; // GPIO alternate function for each pin
+  uint8_t scl_af_ = 0;
+  I2C_HandleTypeDef *hal_ = nullptr; // hi2cN from the imported i2c.c
+  DMA_HandleTypeDef hdma_rx_{}; // RX DMA channel for start_transfer
   inline static std::bitset<I2C_INSTANCE_LEN> occupied_map_;
   Pin sda_;
   Pin scl_;
@@ -46,7 +51,19 @@ private:
 
 public:
   static constexpr uint32_t ERROR_STATE = UINT32_MAX;
+
+  // compute_timing() in the imported i2c.c holds CubeMX's TIMINGR values for a
+  // 16 MHz I2C kernel clock (PCLK1 = HSI); init() refuses to run if
+  // PCLK1 is not 16 MHz; recompute (CubeMX timing calculator) if it changes.
+  static constexpr uint32_t TIMING_CLOCK_HZ = 16000000;
+
+  // Only validates and claims the pins; touches no hardware, so it is safe to
+  // construct before HAL_Init()/SystemClock_Config().
   I2C(Pin SDA, Pin SCL);
+
+  // Enables clocks, configures the pins, the I2C peripheral, its RX DMA
+  // channel and interrupts. Call once after SystemClock_Config().
+  bool init(uint32_t baudrate = 100000); // 100000, 400000 or 1000000
   bool write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len);
   bool read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len);
   bool start_transfer(uint8_t slave_address, uint16_t reg,
@@ -63,6 +80,9 @@ public:
 
   /* Specifically for the ISR*/
   static I2C *handle(I2C_HandleTypeDef *hi2c);
+  static void irq_event(uint8_t idx);
+  static void irq_error(uint8_t idx);
+  static void irq_dma(uint8_t idx);
   void isr_internal_callback();
   void isr_error_callback();
 };

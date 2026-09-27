@@ -5,6 +5,59 @@
 #include <bitset>
 #include <stdint.h>
 
+namespace {
+
+// Per-instance hardware that differs between I2C1..I2C4. RX DMA uses
+// DMA1 channel N for I2C N; keep those channels free elsewhere.
+struct i2c_hw {
+  uint32_t dma_request;
+  DMA_Channel_TypeDef *dma_channel;
+  IRQn_Type ev_irq;
+  IRQn_Type er_irq;
+  IRQn_Type dma_irq;
+};
+
+const std::array<i2c_hw, I2C_INSTANCE_LEN> i2c_hw_list{{
+    {DMA_REQUEST_I2C1_RX, DMA1_Channel1, I2C1_EV_IRQn, I2C1_ER_IRQn,
+     DMA1_Channel1_IRQn},
+    {DMA_REQUEST_I2C2_RX, DMA1_Channel2, I2C2_EV_IRQn, I2C2_ER_IRQn,
+     DMA1_Channel2_IRQn},
+    {DMA_REQUEST_I2C3_RX, DMA1_Channel3, I2C3_EV_IRQn, I2C3_ER_IRQn,
+     DMA1_Channel3_IRQn},
+    {DMA_REQUEST_I2C4_RX, DMA1_Channel4, I2C4_EV_IRQn, I2C4_ER_IRQn,
+     DMA1_Channel4_IRQn},
+}};
+
+// Most urgent NVIC priority that may still call FreeRTOS FromISR functions
+constexpr uint32_t kIrqPriority = configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY;
+
+void enable_port_clock(GPIO_TypeDef *port) {
+  if (port == GPIOA) {
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+  } else if (port == GPIOB) {
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+  } else if (port == GPIOC) {
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+  } else if (port == GPIOD) {
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+  } else if (port == GPIOE) {
+    __HAL_RCC_GPIOE_CLK_ENABLE();
+  } else if (port == GPIOF) {
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+  } else if (port == GPIOG) {
+    __HAL_RCC_GPIOG_CLK_ENABLE();
+  }
+}
+
+} // namespace
+
+// Imported CubeMX code, Drivers/STM32G474VET3_Setup/Src/i2c.c
+extern "C" {
+I2C_HandleTypeDef *I2C_init(I2C_TypeDef *inst, uint32_t baudrate);
+void HAL_I2C_MspInit_custom(I2C_TypeDef *inst, Pin pin, uint8_t af);
+uint32_t compute_timing(uint32_t baudrate);
+}
+
 extern "C" {
 void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c) {
   // get the instance from the object
@@ -21,6 +74,20 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
     handle->isr_error_callback();
   }
 }
+
+/* Vector table entries (weak Default_Handler in the startup file) */
+void I2C1_EV_IRQHandler(void) { I2C::irq_event(0); }
+void I2C1_ER_IRQHandler(void) { I2C::irq_error(0); }
+void I2C2_EV_IRQHandler(void) { I2C::irq_event(1); }
+void I2C2_ER_IRQHandler(void) { I2C::irq_error(1); }
+void I2C3_EV_IRQHandler(void) { I2C::irq_event(2); }
+void I2C3_ER_IRQHandler(void) { I2C::irq_error(2); }
+void I2C4_EV_IRQHandler(void) { I2C::irq_event(3); }
+void I2C4_ER_IRQHandler(void) { I2C::irq_error(3); }
+void DMA1_Channel1_IRQHandler(void) { I2C::irq_dma(0); }
+void DMA1_Channel2_IRQHandler(void) { I2C::irq_dma(1); }
+void DMA1_Channel3_IRQHandler(void) { I2C::irq_dma(2); }
+void DMA1_Channel4_IRQHandler(void) { I2C::irq_dma(3); }
 }
 I2C::I2C(Pin SDA, Pin SCL) : sda_{SDA}, scl_{SCL} {
   if (_validate_i2c_pins()) {
@@ -28,8 +95,65 @@ I2C::I2C(Pin SDA, Pin SCL) : sda_{SDA}, scl_{SCL} {
   }
   // If it reaches here than not a valid configurations
 }
+
+bool I2C::init(uint32_t baudrate) {
+  if (!initalized_) {
+    return false; // invalid pins or peripheral already claimed
+  }
+  if (hw_ready_) {
+    return true;
+  }
+  // compute_timing() returns 0 for unsupported speeds, and its values are only
+  // right for a 16 MHz kernel clock; either would run the bus at the wrong speed
+  if (compute_timing(baudrate) == 0 ||
+      HAL_RCC_GetPCLK1Freq() != TIMING_CLOCK_HZ) {
+    return false;
+  }
+  const i2c_hw &hw = i2c_hw_list[index_];
+
+  // The imported MspInit only enables the ports of CubeMX's original pins
+  enable_port_clock(sda_.block);
+  enable_port_clock(scl_.block);
+  HAL_I2C_MspInit_custom(peripheral_.i2c_handle, sda_, sda_af_);
+  HAL_I2C_MspInit_custom(peripheral_.i2c_handle, scl_, scl_af_);
+
+  // The imported MX_I2Cx_Init swallows HAL errors, so check the handle state
+  hal_ = I2C_init(peripheral_.i2c_handle, baudrate);
+  if (hal_ == nullptr || hal_->State != HAL_I2C_STATE_READY) {
+    return false;
+  }
+  __HAL_RCC_DMAMUX1_CLK_ENABLE();
+  __HAL_RCC_DMA1_CLK_ENABLE();
+
+  // RX DMA channel, one byte per request into the frame buffer
+  hdma_rx_.Instance = hw.dma_channel;
+  hdma_rx_.Init.Request = hw.dma_request;
+  hdma_rx_.Init.Direction = DMA_PERIPH_TO_MEMORY;
+  hdma_rx_.Init.PeriphInc = DMA_PINC_DISABLE;
+  hdma_rx_.Init.MemInc = DMA_MINC_ENABLE;
+  hdma_rx_.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+  hdma_rx_.Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+  hdma_rx_.Init.Mode = DMA_NORMAL;
+  hdma_rx_.Init.Priority = DMA_PRIORITY_LOW;
+  if (HAL_DMA_Init(&hdma_rx_) != HAL_OK) {
+    return false;
+  }
+  __HAL_LINKDMA(hal_, hdmarx, hdma_rx_);
+
+  // Interrupts
+  HAL_NVIC_SetPriority(hw.ev_irq, kIrqPriority, 0);
+  HAL_NVIC_EnableIRQ(hw.ev_irq);
+  HAL_NVIC_SetPriority(hw.er_irq, kIrqPriority, 0);
+  HAL_NVIC_EnableIRQ(hw.er_irq);
+  HAL_NVIC_SetPriority(hw.dma_irq, kIrqPriority, 0);
+  HAL_NVIC_EnableIRQ(hw.dma_irq);
+
+  hw_ready_ = true;
+  return true;
+}
+
 bool I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {
-  if (!initalized_ || slave_address > 0x7f) {
+  if (!hw_ready_ || slave_address > 0x7f) {
     return false;
   }
 
@@ -38,7 +162,7 @@ bool I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {
 }
 
 bool I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {
-  if (!initalized_ || slave_address > 0x7f) {
+  if (!hw_ready_ || slave_address > 0x7f) {
     return false;
   }
 
@@ -49,7 +173,7 @@ bool I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {
 bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,
                          uint8_t *payload_storage, uint8_t frame_size) {
 
-  if (!initalized_ || streaming_ ||
+  if (!hw_ready_ || streaming_ ||
       HAL_I2C_GetState(hal_) != HAL_I2C_STATE_READY || !payload_storage ||
       frame_size == 0 || slave_address > 0x7F || reg > 0xFF) {
     return false;
@@ -86,21 +210,30 @@ void I2C::stop_transfer() {
 }
 
 bool I2C::_validate_i2c_pins() {
+  // Both pins must be free: not reserved by the board or owned by a driver
+  if (sda_.id == scl_.id || !pin_is_available(sda_) ||
+      !pin_is_available(scl_)) {
+    return false;
+  }
   uint8_t idx = 0;
   for (const valid_i2c_configs &p : i2c_peripheral_list) {
-    if ((sda_.global_mask & p.SDA) && (scl_.global_mask & p.SCL)) {
-      if (!occupied_map_[idx]) {
-        occupied_map_[idx] = true;
-        // Assign the Peripheral
-        peripheral_.i2c_handle = p.i2c_handle;
-        peripheral_.SDA = sda_;
-        peripheral_.SCL = scl_;
-        hal_ = p.hal_handle;
+    int sda_af = find_af(p.SDA, sda_);
+    int scl_af = find_af(p.SCL, scl_);
+    if (sda_af >= 0 && scl_af >= 0 && !occupied_map_[idx]) {
+      occupied_map_[idx] = true;
+      claim_pin(sda_);
+      claim_pin(scl_);
+      // Assign the Peripheral
+      index_ = idx;
+      sda_af_ = static_cast<uint8_t>(sda_af);
+      scl_af_ = static_cast<uint8_t>(scl_af);
+      peripheral_.i2c_handle = p.handle();
+      peripheral_.SDA = sda_;
+      peripheral_.SCL = scl_;
 
-        // Add to the instance registry
-        instance_registry_[idx] = this;
-        return true;
-      }
+      // Add to the instance registry
+      instance_registry_[idx] = this;
+      return true;
     }
     ++idx;
   }
@@ -158,15 +291,30 @@ uint16_t I2C::get_errors() const { return errors_; }
 uint16_t I2C::get_overruns() const { return overruns_; }
 
 I2C *I2C::handle(I2C_HandleTypeDef *hi2c) {
-  if (hi2c->Instance == I2C1) {
-    return instance_registry_[0];
-  } else if (hi2c->Instance == I2C2) {
-    return instance_registry_[1];
-  } else if (hi2c->Instance == I2C3) {
-    return instance_registry_[2];
-  } else if (hi2c->Instance == I2C4) {
-    return instance_registry_[3];
-  } else {
-    return nullptr;
+  // Match on the handle itself so callbacks for handles this driver doesn't
+  // own (e.g. CubeMX's hi2cN) are ignored
+  for (I2C *instance : instance_registry_) {
+    if (instance && hi2c == instance->hal_) {
+      return instance;
+    }
+  }
+  return nullptr;
+}
+
+void I2C::irq_event(uint8_t idx) {
+  if (I2C *instance = instance_registry_[idx]) {
+    HAL_I2C_EV_IRQHandler(instance->hal_);
+  }
+}
+
+void I2C::irq_error(uint8_t idx) {
+  if (I2C *instance = instance_registry_[idx]) {
+    HAL_I2C_ER_IRQHandler(instance->hal_);
+  }
+}
+
+void I2C::irq_dma(uint8_t idx) {
+  if (I2C *instance = instance_registry_[idx]) {
+    HAL_DMA_IRQHandler(&instance->hdma_rx_);
   }
 }
