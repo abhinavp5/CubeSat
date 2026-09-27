@@ -1,10 +1,7 @@
-
-
 #include "PWMOut.h"
-#include "FreeRTOSConfig.h"
 #include "peripheral_map.h"
+#include "stm32g4xx_hal.h"
 #include <array>
-#include <vector>
 
 // Inits the timer
 PWMOut::PWMOut(Pin pin, uint32_t frequency_hz)
@@ -67,13 +64,45 @@ bool PWMOut::init() {
   if (!initialized_) {
     return false;
   }
-  // INIT timer
+  if (hal_) {
+    return true;
+  }
 
-  auto [prescaler, period] = _calculate_prescaler_period(freq_);
+  // INIT timer if it hasnt already been made
+  if (!timer_hal_[index_]) {
+    auto [prescaler, period] = _calculate_prescaler_period(freq_);
+    TIM_HandleTypeDef *tim =
+        TIM_init(peripheral_.tim_handle, prescaler, period);
+    if (tim == nullptr || tim->State != HAL_TIM_STATE_READY) {
+      return false;
+    }
+    timer_hal_[index_] = tim;
+  }
+  // Route and enable channels
+  enable_port_clock(pin_.block);
+  HAL_TIM_MspPostInit_custom(peripheral_.tim_handle, pin_, af_);
+  if (HAL_TIM_PWM_Start(timer_hal_[index_], channel_) != HAL_OK)
+    return false;
+  hal_ = timer_hal_[index_];
+  return true;
 }
 
-void PWMOut::write(float duty) {}
+void PWMOut::write(float duty) {
+  if (duty < 0) {
+    duty = 0;
+  }
+  if (duty > 1) {
+    duty = 1;
+  }
 
-float PWMOut::read() const {}
+  uint32_t desired_reg_value = (duty / 100) * (hal_->Init.Period);
+  __HAL_TIM_SET_COMPARE(hal_, channel_, desired_reg_value);
+}
 
-void PWMOut::stop() {}
+float PWMOut::read() const {
+  float pwm =
+      static_cast<float>(hal_->Instance->CCR1) / (hal_->Init.Period) * 100;
+  return pwm;
+}
+
+void PWMOut::stop() { write(0.0f); }
