@@ -3,7 +3,7 @@
 #include "cmsis_os.h"
 
 extern "C" {
-void startup_init(void);     // Drivers/STM32G474VET3_Setup/Src/startup_init.c
+void startup_init(void);     // Platform/STM32G474VET3/Src/startup_init.c
 void MX_FREERTOS_Init(void); // Core/Src/app_freertos.c: defaultTask -> app_main()
 }
 

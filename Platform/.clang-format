@@ -1,0 +1,5 @@
+# Vendor / CubeMX-generated code. Formatting is disabled here so that saving a
+# file (e.g. adding code inside a USER CODE block) does not reflow thousands of
+# lines of ST source and bury the real diff.
+DisableFormat: true
+SortIncludes: Never

@@ -41,18 +41,17 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
-# Startup is ours (Rivanna3S pattern): main() is Core/Src/startup.cpp and I2C
-# is set up at runtime by the imported CubeMX code in STM32G474VET3_Setup, so
+# Startup is ours (Rivanna3S pattern): main() is App/startup.cpp and I2C is
+# set up at runtime by the imported CubeMX code in Platform/STM32G474VET3, so
 # drop CubeMX's main.c and i2c.c. Filtering survives CubeMX regeneration.
 get_target_property(PROJECT_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
 list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c)\\.c$")
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCES}")
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    Core/Src/startup.cpp
-    Drivers/STM32G474VET3_Setup/Src/startup_init.c
-    Drivers/STM32G474VET3_Setup/Src/i2c.c
+    Platform/STM32G474VET3/Src/startup_init.c
+    Platform/STM32G474VET3/Src/i2c.c
 )
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Drivers/STM32G474VET3_Setup/Inc)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Platform/STM32G474VET3/Inc)
 
 # I2C is configured by App/drivers (I2cDriver::init), not CubeMX. Once I2C is
 # disabled in the .ioc, CubeMX stops compiling the HAL I2C module; add it back

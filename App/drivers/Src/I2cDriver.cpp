@@ -51,7 +51,7 @@ void enable_port_clock(GPIO_TypeDef *port) {
 
 } // namespace
 
-// Imported CubeMX code, Drivers/STM32G474VET3_Setup/Src/i2c.c
+// Imported CubeMX code, Platform/STM32G474VET3/Src/i2c.c
 extern "C" {
 I2C_HandleTypeDef *I2C_init(I2C_TypeDef *inst, uint32_t baudrate);
 void HAL_I2C_MspInit_custom(I2C_TypeDef *inst, Pin pin, uint8_t af);
