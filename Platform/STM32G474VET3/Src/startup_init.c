@@ -173,18 +173,15 @@ void startup_init(void)
 {
     HAL_Init();
     SystemClock_Config();
-    // hand-edited after import (the importer added a bogus TIM6 callback call)
     MX_GPIO_Init();
-    // ponytail: peripherals without a runtime driver are still set up by
-    // CubeMX here; drop each call once its driver inits itself, as I2C does
     MX_CORDIC_Init();
     MX_FDCAN1_Init();
     MX_FDCAN2_Init();
     MX_RTC_Init();
     MX_SPI1_Init();
-    MX_TIM1_Init();
+    // MX_TIM1_Init();
     MX_USB_PCD_Init();
     MX_SPI2_Init();
     MX_SPI4_Init();
-    MX_TIM2_Init();
+    // MX_TIM2_Init();
 }
