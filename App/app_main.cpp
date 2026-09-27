@@ -1,5 +1,4 @@
 #include "app_main.h"
-#include "DebugUart.h"
 
 #include "CanTask.h"
 #include "DownlinkTask.h"
@@ -43,8 +42,6 @@ stablize,
 // Called once from StartDefaultTask (Core/Src/app_freertos.c) after the
 // scheduler is already running, so tasks created here start immediately.
 void app_main() {
-  debug_uart_init(); // printf -> ST-LINK virtual COM port (LPUART1, PA2)
-
   // TODO: implement these when nessecary
   //  createQueues();
   //  createMutexes();
