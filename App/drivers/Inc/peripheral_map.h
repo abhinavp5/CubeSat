@@ -37,6 +37,11 @@ struct usart_peripheral {
   uint16_t baud_rate;
 };
 
+struct pwm_peripheral {
+  TIM_TypeDef *tim_handle;
+  Pin pin;
+};
+
 // AF for `pin` among one signal's `options`, or -1 if the pin can't carry it
 template <size_t N>
 constexpr int find_af(const std::array<pin_option, N> &options,

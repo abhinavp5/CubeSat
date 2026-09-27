@@ -6,8 +6,9 @@ generated pins always match the chip CubeMX is configured for.
 
   pindef.h           every I/O pin on the package as a Pin, plus <PIN>_ID
                      constants (port_index * 16 + pin number)
-  peripheral_pins.h  for each I2C/SPI/FDCAN/U(S)ART instance, the legal pins of
-                     every signal and the GPIO alternate function for each
+  peripheral_pins.h  for each I2C/SPI/FDCAN/U(S)ART instance and each timer's
+                     PWM channels, the legal pins of every signal and the GPIO
+                     alternate function for each
 
 Usage (from the repo root):
   python3 tools/generate_pins.py
@@ -45,6 +46,12 @@ PERIPHERALS = [
          handle="USART_TypeDef", table="usart_peripheral_list",
          prefix="USART",
          signals=[("TX", "TX"), ("RX", "RX"), ("CK", "CK")]),
+    # CubeMX names the timer IPs TIM1_8G4/TIM6_7G4, so timers are selected by
+    # instance name. Timers with no output channels (TIM6/7) are dropped.
+    dict(instances=r"TIM\d+", title="TIM (PWM output channels)",
+         struct="valid_pwm_configs", handle="TIM_TypeDef",
+         table="pwm_peripheral_list", prefix="PWM",
+         signals=[("CH1", "CH1"), ("CH2", "CH2"), ("CH3", "CH3"), ("CH4", "CH4")]),
 ]
 
 
@@ -160,8 +167,13 @@ def gen_peripheral_pins(pins, ips, afs, known_afs, mcu, package):
         "};\n")
 
     for spec in PERIPHERALS:
-        instances = sorted(((ip, inst) for ip, inst in ips if ip in spec["ips"]),
-                           key=lambda x: instance_sort_key(spec["ips"], *x))
+        if "instances" in spec:
+            names = {inst for _, inst in ips if re.fullmatch(spec["instances"], inst or "")}
+            instances = sorted(((None, inst) for inst in names),
+                               key=lambda x: int(re.sub(r"\D", "", x[1])))
+        else:
+            instances = sorted(((ip, inst) for ip, inst in ips if ip in spec["ips"]),
+                               key=lambda x: instance_sort_key(spec["ips"], *x))
         if not instances:
             continue
         # instance -> field -> [(pin, af)]
@@ -182,12 +194,14 @@ def gen_peripheral_pins(pins, ips, afs, known_afs, mcu, package):
                                  "stm32g4xx_hal_gpio_ex.h")
                     options.append((name, af))
                 fields[field] = sorted(options, key=lambda o: pin_id(o[0]))
-            table.append((inst, fields))
+            if any(fields.values()):  # skip instances with no pins at all
+                table.append((inst, fields))
 
         max_opts = max(max(len(v) for v in f.values()) for _, f in table)
         max_opts = max(max_opts, 1)
         p = spec["prefix"]
-        out.append(f"\n// ---- {'/'.join(spec['ips'])} ----\n\n")
+        title = spec.get("title") or "/".join(spec["ips"])
+        out.append(f"\n// ---- {title} ----\n\n")
         out.append(f"#define {p}_INSTANCE_LEN {len(table)}\n")
         out.append(f"#define {p}_MAX_PIN_OPTIONS {max_opts}\n\n")
         out.append(f"struct {spec['struct']} {{\n")

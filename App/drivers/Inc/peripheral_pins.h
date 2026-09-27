@@ -28,9 +28,7 @@ struct valid_i2c_configs {
   uintptr_t base; // I2C_TypeDef register block address
   std::array<pin_option, I2C_MAX_PIN_OPTIONS> SDA;
   std::array<pin_option, I2C_MAX_PIN_OPTIONS> SCL;
-  I2C_TypeDef *handle() const {
-    return reinterpret_cast<I2C_TypeDef *>(base);
-  }
+  I2C_TypeDef *handle() const { return reinterpret_cast<I2C_TypeDef *>(base); }
 };
 
 inline constexpr std::array<valid_i2c_configs, I2C_INSTANCE_LEN>
@@ -46,31 +44,21 @@ inline constexpr std::array<valid_i2c_configs, I2C_INSTANCE_LEN>
            {PB8_ID, GPIO_AF4_I2C1}}}},
         {I2C2_BASE,
          // SDA
-         {{{PA8_ID, GPIO_AF4_I2C2},
-           {PF0_ID, GPIO_AF4_I2C2},
-           {NC_ID, 0}}},
+         {{{PA8_ID, GPIO_AF4_I2C2}, {PF0_ID, GPIO_AF4_I2C2}, {NC_ID, 0}}},
          // SCL
-         {{{PA9_ID, GPIO_AF4_I2C2},
-           {PC4_ID, GPIO_AF4_I2C2},
-           {NC_ID, 0}}}},
+         {{{PA9_ID, GPIO_AF4_I2C2}, {PC4_ID, GPIO_AF4_I2C2}, {NC_ID, 0}}}},
         {I2C3_BASE,
          // SDA
          {{{PB5_ID, GPIO_AF8_I2C3},
            {PC9_ID, GPIO_AF8_I2C3},
            {PC11_ID, GPIO_AF8_I2C3}}},
          // SCL
-         {{{PA8_ID, GPIO_AF2_I2C3},
-           {PC8_ID, GPIO_AF8_I2C3},
-           {NC_ID, 0}}}},
+         {{{PA8_ID, GPIO_AF2_I2C3}, {PC8_ID, GPIO_AF8_I2C3}, {NC_ID, 0}}}},
         {I2C4_BASE,
          // SDA
-         {{{PB7_ID, GPIO_AF3_I2C4},
-           {PC7_ID, GPIO_AF8_I2C4},
-           {NC_ID, 0}}},
+         {{{PB7_ID, GPIO_AF3_I2C4}, {PC7_ID, GPIO_AF8_I2C4}, {NC_ID, 0}}},
          // SCL
-         {{{PA13_ID, GPIO_AF3_I2C4},
-           {PC6_ID, GPIO_AF8_I2C4},
-           {NC_ID, 0}}}},
+         {{{PA13_ID, GPIO_AF3_I2C4}, {PC6_ID, GPIO_AF8_I2C4}, {NC_ID, 0}}}},
     }};
 
 // ---- SPI ----
@@ -83,9 +71,7 @@ struct valid_spi_configs {
   std::array<pin_option, SPI_MAX_PIN_OPTIONS> MOSI;
   std::array<pin_option, SPI_MAX_PIN_OPTIONS> MISO;
   std::array<pin_option, SPI_MAX_PIN_OPTIONS> SCK;
-  SPI_TypeDef *handle() const {
-    return reinterpret_cast<SPI_TypeDef *>(base);
-  }
+  SPI_TypeDef *handle() const { return reinterpret_cast<SPI_TypeDef *>(base); }
 };
 
 inline constexpr std::array<valid_spi_configs, SPI_INSTANCE_LEN>
@@ -183,18 +169,12 @@ inline constexpr std::array<valid_can_configs, CAN_INSTANCE_LEN>
            {PD1_ID, GPIO_AF9_FDCAN1}}}},
         {FDCAN2_BASE,
          // RX
-         {{{PB5_ID, GPIO_AF9_FDCAN2},
-           {PB12_ID, GPIO_AF9_FDCAN2},
-           {NC_ID, 0}}},
+         {{{PB5_ID, GPIO_AF9_FDCAN2}, {PB12_ID, GPIO_AF9_FDCAN2}, {NC_ID, 0}}},
          // TX
-         {{{PB6_ID, GPIO_AF9_FDCAN2},
-           {PB13_ID, GPIO_AF9_FDCAN2},
-           {NC_ID, 0}}}},
+         {{{PB6_ID, GPIO_AF9_FDCAN2}, {PB13_ID, GPIO_AF9_FDCAN2}, {NC_ID, 0}}}},
         {FDCAN3_BASE,
          // RX
-         {{{PA8_ID, GPIO_AF11_FDCAN3},
-           {PB3_ID, GPIO_AF11_FDCAN3},
-           {NC_ID, 0}}},
+         {{{PA8_ID, GPIO_AF11_FDCAN3}, {PB3_ID, GPIO_AF11_FDCAN3}, {NC_ID, 0}}},
          // TX
          {{{PA15_ID, GPIO_AF11_FDCAN3},
            {PB4_ID, GPIO_AF11_FDCAN3},
@@ -289,11 +269,7 @@ inline constexpr std::array<valid_usart_configs, USART_INSTANCE_LEN>
            {NC_ID, 0},
            {NC_ID, 0}}},
          // CK
-         {{{NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0}}}},
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
         {UART5_BASE,
          // TX
          {{{PC12_ID, GPIO_AF5_UART5},
@@ -308,11 +284,7 @@ inline constexpr std::array<valid_usart_configs, USART_INSTANCE_LEN>
            {NC_ID, 0},
            {NC_ID, 0}}},
          // CK
-         {{{NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0},
-           {NC_ID, 0}}}},
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
         {LPUART1_BASE,
          // TX
          {{{PA2_ID, GPIO_AF12_LPUART1},
@@ -327,7 +299,239 @@ inline constexpr std::array<valid_usart_configs, USART_INSTANCE_LEN>
            {NC_ID, 0},
            {NC_ID, 0}}},
          // CK
-         {{{NC_ID, 0},
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
+    }};
+
+// ---- TIM (PWM output channels) ----
+
+#define PWM_INSTANCE_LEN 10
+#define PWM_MAX_PIN_OPTIONS 5
+
+struct valid_pwm_configs {
+  uintptr_t base; // TIM_TypeDef register block address
+  std::array<pin_option, PWM_MAX_PIN_OPTIONS> CH1;
+  std::array<pin_option, PWM_MAX_PIN_OPTIONS> CH2;
+  std::array<pin_option, PWM_MAX_PIN_OPTIONS> CH3;
+  std::array<pin_option, PWM_MAX_PIN_OPTIONS> CH4;
+  TIM_TypeDef *handle() const { return reinterpret_cast<TIM_TypeDef *>(base); }
+};
+
+inline constexpr std::array<valid_pwm_configs, PWM_INSTANCE_LEN>
+    pwm_peripheral_list{{
+        {TIM1_BASE,
+         // CH1
+         {{{PA8_ID, GPIO_AF6_TIM1},
+           {PC0_ID, GPIO_AF2_TIM1},
+           {PE9_ID, GPIO_AF2_TIM1},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA9_ID, GPIO_AF6_TIM1},
+           {PC1_ID, GPIO_AF2_TIM1},
+           {PE11_ID, GPIO_AF2_TIM1},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PA10_ID, GPIO_AF6_TIM1},
+           {PC2_ID, GPIO_AF2_TIM1},
+           {PE13_ID, GPIO_AF2_TIM1},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PA11_ID, GPIO_AF11_TIM1},
+           {PC3_ID, GPIO_AF2_TIM1},
+           {PE14_ID, GPIO_AF2_TIM1},
+           {NC_ID, 0},
+           {NC_ID, 0}}}},
+        {TIM2_BASE,
+         // CH1
+         {{{PA0_ID, GPIO_AF1_TIM2},
+           {PA5_ID, GPIO_AF1_TIM2},
+           {PA15_ID, GPIO_AF1_TIM2},
+           {PD3_ID, GPIO_AF2_TIM2},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA1_ID, GPIO_AF1_TIM2},
+           {PB3_ID, GPIO_AF1_TIM2},
+           {PD4_ID, GPIO_AF2_TIM2},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PA2_ID, GPIO_AF1_TIM2},
+           {PA9_ID, GPIO_AF10_TIM2},
+           {PB10_ID, GPIO_AF1_TIM2},
+           {PD7_ID, GPIO_AF2_TIM2},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PA3_ID, GPIO_AF1_TIM2},
+           {PA10_ID, GPIO_AF10_TIM2},
+           {PB11_ID, GPIO_AF1_TIM2},
+           {PD6_ID, GPIO_AF2_TIM2},
+           {NC_ID, 0}}}},
+        {TIM3_BASE,
+         // CH1
+         {{{PA6_ID, GPIO_AF2_TIM3},
+           {PB4_ID, GPIO_AF2_TIM3},
+           {PC6_ID, GPIO_AF2_TIM3},
+           {PE2_ID, GPIO_AF2_TIM3},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA4_ID, GPIO_AF2_TIM3},
+           {PA7_ID, GPIO_AF2_TIM3},
+           {PB5_ID, GPIO_AF2_TIM3},
+           {PC7_ID, GPIO_AF2_TIM3},
+           {PE3_ID, GPIO_AF2_TIM3}}},
+         // CH3
+         {{{PB0_ID, GPIO_AF2_TIM3},
+           {PC8_ID, GPIO_AF2_TIM3},
+           {PE4_ID, GPIO_AF2_TIM3},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PB1_ID, GPIO_AF2_TIM3},
+           {PB7_ID, GPIO_AF10_TIM3},
+           {PC9_ID, GPIO_AF2_TIM3},
+           {PE5_ID, GPIO_AF2_TIM3},
+           {NC_ID, 0}}}},
+        {TIM4_BASE,
+         // CH1
+         {{{PA11_ID, GPIO_AF10_TIM4},
+           {PB6_ID, GPIO_AF2_TIM4},
+           {PD12_ID, GPIO_AF2_TIM4},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA12_ID, GPIO_AF10_TIM4},
+           {PB7_ID, GPIO_AF2_TIM4},
+           {PD13_ID, GPIO_AF2_TIM4},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PA13_ID, GPIO_AF10_TIM4},
+           {PB8_ID, GPIO_AF2_TIM4},
+           {PD14_ID, GPIO_AF2_TIM4},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PB9_ID, GPIO_AF2_TIM4},
+           {PD15_ID, GPIO_AF2_TIM4},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}}},
+        {TIM5_BASE,
+         // CH1
+         {{{PA0_ID, GPIO_AF2_TIM5},
+           {PB2_ID, GPIO_AF2_TIM5},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA1_ID, GPIO_AF2_TIM5},
+           {PC12_ID, GPIO_AF1_TIM5},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PA2_ID, GPIO_AF2_TIM5},
+           {PE8_ID, GPIO_AF1_TIM5},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PA3_ID, GPIO_AF2_TIM5},
+           {PE9_ID, GPIO_AF1_TIM5},
+           {PF9_ID, GPIO_AF6_TIM5},
+           {NC_ID, 0},
+           {NC_ID, 0}}}},
+        {TIM8_BASE,
+         // CH1
+         {{{PA15_ID, GPIO_AF2_TIM8},
+           {PB6_ID, GPIO_AF5_TIM8},
+           {PC6_ID, GPIO_AF4_TIM8},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA14_ID, GPIO_AF5_TIM8},
+           {PB8_ID, GPIO_AF10_TIM8},
+           {PC7_ID, GPIO_AF4_TIM8},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PB9_ID, GPIO_AF10_TIM8},
+           {PC8_ID, GPIO_AF4_TIM8},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PC9_ID, GPIO_AF4_TIM8},
+           {PD1_ID, GPIO_AF4_TIM8},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}}},
+        {TIM15_BASE,
+         // CH1
+         {{{PA2_ID, GPIO_AF9_TIM15},
+           {PB14_ID, GPIO_AF1_TIM15},
+           {PF9_ID, GPIO_AF3_TIM15},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PA3_ID, GPIO_AF9_TIM15},
+           {PB15_ID, GPIO_AF1_TIM15},
+           {PF10_ID, GPIO_AF3_TIM15},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}},
+         // CH4
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
+        {TIM16_BASE,
+         // CH1
+         {{{PA6_ID, GPIO_AF1_TIM16},
+           {PA12_ID, GPIO_AF1_TIM16},
+           {PB4_ID, GPIO_AF1_TIM16},
+           {PB8_ID, GPIO_AF1_TIM16},
+           {PE0_ID, GPIO_AF4_TIM16}}},
+         // CH2
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}},
+         // CH3
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}},
+         // CH4
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
+        {TIM17_BASE,
+         // CH1
+         {{{PA7_ID, GPIO_AF1_TIM17},
+           {PB5_ID, GPIO_AF10_TIM17},
+           {PB9_ID, GPIO_AF1_TIM17},
+           {PE1_ID, GPIO_AF4_TIM17},
+           {NC_ID, 0}}},
+         // CH2
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}},
+         // CH3
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}},
+         // CH4
+         {{{NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}, {NC_ID, 0}}}},
+        {TIM20_BASE,
+         // CH1
+         {{{PB2_ID, GPIO_AF3_TIM20},
+           {PE2_ID, GPIO_AF6_TIM20},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH2
+         {{{PC2_ID, GPIO_AF6_TIM20},
+           {PE3_ID, GPIO_AF6_TIM20},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH3
+         {{{PC8_ID, GPIO_AF6_TIM20},
+           {PF2_ID, GPIO_AF2_TIM20},
+           {NC_ID, 0},
+           {NC_ID, 0},
+           {NC_ID, 0}}},
+         // CH4
+         {{{PE1_ID, GPIO_AF6_TIM20},
            {NC_ID, 0},
            {NC_ID, 0},
            {NC_ID, 0},
