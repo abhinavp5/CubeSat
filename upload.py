@@ -1,0 +1,31 @@
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+from compile import compile as build
+
+PROJECT_ROOT = Path(__file__).parent.resolve()
+
+
+def upload(preset="Debug"):
+    elf = PROJECT_ROOT / "build" / preset / "CubeSatScience.elf"
+    binary = elf.with_suffix(".bin")
+    subprocess.run(
+        ["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(binary)], check=True
+    )
+    res = subprocess.run(["st-flash", "--reset", "write", str(binary), "0x08000000"])
+    if res.returncode != 0:
+        sys.exit(res.returncode)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preset", default="Debug")
+    args = parser.parse_args()
+    build(args.preset)  # never flash a stale build
+    upload(args.preset)
+
+
+if __name__ == "__main__":
+    main()

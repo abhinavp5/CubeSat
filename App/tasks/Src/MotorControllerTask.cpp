@@ -52,10 +52,6 @@ enum class AS5600Register : uint8_t {
 constexpr uint8_t AS5600_ADDRESS = 0x36; // fixed 7-bit address
 
 void motorControllerTask(void *) {
-  while (1) {
-    printf("MONITOR AND PRINT WORKING");
-    vTaskDelay(pdMS_TO_TICKS(500));
-  }
 
   // Create 2 I2c busses with the same address
   I2C gimbalXEncoder = I2C(PB7, PA15); // intializeing i2c1
@@ -63,7 +59,6 @@ void motorControllerTask(void *) {
 
   gimbalXEncoder.init();
   // Check bit 5 of status register for MD == 1
-  //
   uint8_t status_register_address =
       static_cast<uint8_t>(AS5600Register::STATUS);
   uint8_t status_register_value = 0;
