@@ -46,6 +46,7 @@ add_subdirectory(cmake/stm32cubemx)
 # drop CubeMX's main.c and i2c.c. Filtering survives CubeMX regeneration.
 get_target_property(PROJECT_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
 list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c)\\.c$")
+list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|tim)\\.c$")
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCES}")
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Platform/STM32G474VET3/Src/startup_init.c

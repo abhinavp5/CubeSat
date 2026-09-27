@@ -504,6 +504,74 @@ def fix_i2c_c(text: str) -> str:
 
     return text
 
+def fix_tim_c(text: str) -> str:
+    # fix tim init signature: the driver computes prescaler/period at runtime
+    text = regex_replace_all(
+        text,
+        r'void\s+(MX_.*_Init)\s*\(\s*void\s*\)',
+        r'void \1(uint32_t prescaler, uint32_t period)'
+    )
+
+    # replace .Init.Prescaler = <any>; and .Init.Period = <any>;
+    text = regex_replace_all(
+        text,
+        r'\.Init\.Prescaler\s*=\s*[^;]+;',
+        r'.Init.Prescaler = prescaler;'
+    )
+    text = regex_replace_all(
+        text,
+        r'\.Init\.Period\s*=\s*[^;]+;',
+        r'.Init.Period = period;'
+    )
+
+    # drop the HAL_TIM_MspPostInit(&htimN) call at the end of each init: the
+    # driver sets up its own pins with HAL_TIM_MspPostInit_custom
+    text = regex_replace_all(
+        text,
+        r'^(\s*)(HAL_TIM_MspPostInit\s*\(\s*&htim\d+\s*\)\s*;)',
+        r'\1// \2 pins are set up by the driver'
+    )
+
+    # replace HAL_TIM_MspPostInit (pins). HAL_TIM_PWM_MspInit only enables the
+    # timer clock, so it stays as HAL's automatic callback.
+    text = regex_replace_once(
+        text,
+        r'void\s+HAL_TIM_MspPostInit\s*\(\s*TIM_HandleTypeDef\s*\*\s*timHandle\s*\)',
+        'void HAL_TIM_MspPostInit_custom(TIM_TypeDef* timHandle, Pin pin, uint8_t af)'
+    )
+
+    # replace timHandle->Instance -> timHandle
+    text = regex_replace_all(
+        text,
+        r'timHandle\s*->\s*Instance\s*==\s*([A-Za-z_]\w*\d+)',
+        r'timHandle == \1)'
+    )
+
+    # GPIO pin
+    text = regex_replace_all(
+        text,
+        r'^(\s*GPIO_InitStruct\.Pin\s*=\s*).*?;',
+        r'\1pin.block_mask;'
+    )
+
+    # remove HAL_TIM_PWM_MspDeInit
+    text = remove_function_by_name(text, "HAL_TIM_PWM_MspDeInit")
+
+    # insert dispatcher
+    text = insert_dispatcher(
+        text,
+        init_regex=r'\b(MX_TIM\d+_Init)\s*\(',
+        dispatcher_name="TIM_init",
+        handle_type="TIM_HandleTypeDef",
+        instance_type="TIM_TypeDef",
+        instance_prefixes=("TIM",),
+        handle_prefix="h",
+        init_params="uint32_t prescaler, uint32_t period",
+        init_call_args="prescaler, period",
+    )
+
+    return text
+
 def fix_main_c(text: str) -> str:
     lines = text.splitlines()
     main_start = None
@@ -558,6 +626,7 @@ FIXERS = {
     "fdcan.c": fix_fdcan_c,
     "spi.c": fix_spi_c,
     "i2c3.c": fix_i2c_c,
+    "tim.c": fix_tim_c,
     "main.c": fix_main_c
 }
 
