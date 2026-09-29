@@ -196,7 +196,7 @@ bool I2C::_arm_next() {
 void I2C::stop_transfer() {
   // Reset State
   streaming_ = false;
-  // Stop the DMA HAl Transfer
+  HAL_I2C_Master_Abort_IT(hal_, dev_address_ << 1);
 }
 
 bool I2C::_validate_i2c_pins() {
