@@ -173,7 +173,7 @@ void startup_init(void)
 {
     HAL_Init();
     SystemClock_Config();
-    MX_GPIO_Init();
+    // MX_GPIO_Init();
     MX_CORDIC_Init();
     MX_FDCAN1_Init();
     MX_FDCAN2_Init();

@@ -51,6 +51,7 @@ set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Platform/STM32G474VET3/Src/startup_init.c
     Platform/STM32G474VET3/Src/i2c.c
+    Platform/STM32G474VET3/Src/tim.c
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Platform/STM32G474VET3/Inc)
 

@@ -88,6 +88,8 @@ bool PWMOut::init() {
 }
 
 void PWMOut::write(float duty) {
+  if (!hal_)
+    return;
   if (duty < 0) {
     duty = 0;
   }
@@ -95,14 +97,16 @@ void PWMOut::write(float duty) {
     duty = 1;
   }
 
-  uint32_t desired_reg_value = (duty / 100) * (hal_->Init.Period);
-  __HAL_TIM_SET_COMPARE(hal_, channel_, desired_reg_value);
+  // uint32_t desired_reg_value = (duty / 100) * (hal_->Init.Period);
+  __HAL_TIM_SET_COMPARE(hal_, channel_,
+                        static_cast<uint32_t>(duty * (hal_->Init.Period + 1)));
 }
 
 float PWMOut::read() const {
-  float pwm =
-      static_cast<float>(hal_->Instance->CCR1) / (hal_->Init.Period) * 100;
-  return pwm;
+  if (!hal_)
+    return 0.0f;
+  return static_cast<float>(__HAL_TIM_GET_COMPARE(hal_, channel_)) /
+         (hal_->Init.Period + 1);
 }
 
 void PWMOut::stop() { write(0.0f); }

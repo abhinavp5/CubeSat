@@ -4,7 +4,6 @@
 #include "stm32g4xx_hal.h"
 #include <bitset>
 #include <stdint.h>
-
 namespace {
 
 // Per-instance hardware that differs between I2C1..I2C4. RX DMA uses
@@ -17,6 +16,9 @@ struct i2c_hw {
   IRQn_Type dma_irq;
 };
 
+// Most urgent NVIC priority that may still call FreeRTOS FromISR functions
+constexpr uint32_t kIrqPriority = configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY;
+
 const std::array<i2c_hw, I2C_INSTANCE_LEN> i2c_hw_list{{
     {DMA_REQUEST_I2C1_RX, DMA1_Channel1, I2C1_EV_IRQn, I2C1_ER_IRQn,
      DMA1_Channel1_IRQn},
@@ -27,27 +29,6 @@ const std::array<i2c_hw, I2C_INSTANCE_LEN> i2c_hw_list{{
     {DMA_REQUEST_I2C4_RX, DMA1_Channel4, I2C4_EV_IRQn, I2C4_ER_IRQn,
      DMA1_Channel4_IRQn},
 }};
-
-// Most urgent NVIC priority that may still call FreeRTOS FromISR functions
-constexpr uint32_t kIrqPriority = configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY;
-
-void enable_port_clock(GPIO_TypeDef *port) {
-  if (port == GPIOA) {
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-  } else if (port == GPIOB) {
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-  } else if (port == GPIOC) {
-    __HAL_RCC_GPIOC_CLK_ENABLE();
-  } else if (port == GPIOD) {
-    __HAL_RCC_GPIOD_CLK_ENABLE();
-  } else if (port == GPIOE) {
-    __HAL_RCC_GPIOE_CLK_ENABLE();
-  } else if (port == GPIOF) {
-    __HAL_RCC_GPIOF_CLK_ENABLE();
-  } else if (port == GPIOG) {
-    __HAL_RCC_GPIOG_CLK_ENABLE();
-  }
-}
 
 } // namespace
 
@@ -104,7 +85,8 @@ bool I2C::init(uint32_t baudrate) {
     return true;
   }
   // compute_timing() returns 0 for unsupported speeds, and its values are only
-  // right for a 16 MHz kernel clock; either would run the bus at the wrong speed
+  // right for a 16 MHz kernel clock; either would run the bus at the wrong
+  // speed
   if (compute_timing(baudrate) == 0 ||
       HAL_RCC_GetPCLK1Freq() != TIMING_CLOCK_HZ) {
     return false;
@@ -190,6 +172,14 @@ bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,
     return false;
   }
 
+  // HAL quirk: an I2C error during the register-address phase of a DMA read
+  // leaves the RX DMA channel armed and BUSY (HAL only aborts it once the data
+  // phase has started), and every later read then fails with
+  // HAL_I2C_ERROR_DMA. Clear it so a restart after an error works.
+  if (hdma_rx_.State != HAL_DMA_STATE_READY) {
+    HAL_DMA_Abort(&hdma_rx_);
+  }
+
   streaming_ = true;
   if (!_arm_next()) {
     streaming_ = false;
@@ -255,10 +245,11 @@ void I2C::isr_internal_callback() {
     notify = true;
   }
 
-  // Start filling the next slot and see if any errors occur
+  // Start filling the next slot. If that fails the stream has stopped, so
+  // tell the consumer (ERROR_STATE) instead of going silent.
   if (streaming_ && !_arm_next()) {
-    streaming_ = false;
-    errors_++;
+    isr_error_callback();
+    return;
   }
 
   if (notify) {
