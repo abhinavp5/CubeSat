@@ -17,12 +17,14 @@ Sensors to wire
 FROM ADCS
 heading vectors as quaternions –– testament from the ADCS group
 
-- calibrated imu on the plate tells us the current position so that we can also what what
-    true gravity south is
+- calibrated imu on the plate tells us the current position so that we can also
+what what true gravity south is
 
-- also camera --> seralizer on 2nd pcb --> flex wire --> main pcb deserialize -->
+- also camera --> seralizer on 2nd pcb --> flex wire --> main pcb deserialize
+-->
 - encoder tells
-- based on adcs data and current imu data --> tells motor driver how to move to stablize,
+- based on adcs data and current imu data --> tells motor driver how to move to
+stablize,
 
 1. x and y motor controls and controller positions
     -
@@ -33,24 +35,23 @@ heading vectors as quaternions –– testament from the ADCS group
 4. Motor Drivers
 5. CAN Communication
 6. external crystal
-7. cm4 – 
+7. cm4 –
 
 */
 
 // Called once from StartDefaultTask (Core/Src/app_freertos.c) after the
 // scheduler is already running, so tasks created here start immediately.
-void app_main()
-{
-    // TODO: implement these when nessecary
-    //  createQueues();
-    //  createMutexes();
+void app_main() {
+  // TODO: implement these when nessecary
+  //  createQueues();
+  //  createMutexes();
 
-    createCanTask();
-    createWriteToFlashTask();
-    createReadFromCameraTask();
-    createMotorControllerTask();
-    createModeManagerTask();
-    createSpaceCanControllerTask();
-    createHousekeepingTask();
-    createDownlinkTask();
+  createCanTask();
+  createWriteToFlashTask();
+  createReadFromCameraTask();
+  createMotorControllerTask();
+  createModeManagerTask();
+  createSpaceCanControllerTask();
+  createHousekeepingTask();
+  createDownlinkTask();
 }

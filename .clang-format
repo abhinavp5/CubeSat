@@ -1,0 +1,20 @@
+# Formatting for the firmware. clangd reads this file directly (it embeds
+# libFormat), so no separate clang-format binary is required for editor
+# formatting -- only for running `clang-format -i` from the shell.
+#
+# The style is plain LLVM, which is what App/ was already written in; the
+# settings below are spelled out so the style is shared and reviewable rather
+# than an implicit tool default.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+IndentWidth: 2
+ColumnLimit: 80
+# uint8_t *tx_data, matching the HAL signatures we wrap.
+PointerAlignment: Right
+DerivePointerAlignment: false
+# Include order is hand-curated in the driver headers; don't regroup it.
+IncludeBlocks: Preserve
+InsertNewlineAtEOF: true

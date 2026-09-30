@@ -1,27 +1,19 @@
 #ifndef PERIPHERAL_MAP_H
 #define PERIPHERAL_MAP_H
 
+// Valid pin/AF tables (valid_*_configs, *_peripheral_list, *_INSTANCE_LEN)
+// are generated for the configured MCU by tools/generate_pins.py
+#include "peripheral_pins.h"
 #include "pindef.h"
 #include "stm32g4xx_hal.h"
 #include <array>
 #include <bitset>
-
-#define I2C_INSTANCE_LEN 4
-#define SPI_INSTANCE_LEN 3
-#define CAN_INSTANCE_LEN 3
-#define USART_INSTANCE_LEN 6
 
 // Main Connectivity Peripherals
 struct i2c_peripheral {
   I2C_TypeDef *i2c_handle;
   Pin SDA;
   Pin SCL;
-};
-
-struct valid_i2c_configs {
-  I2C_TypeDef *i2c_handle;
-  uint64_t SDA;
-  uint64_t SCL;
 };
 
 struct spi_peripheral {
@@ -31,23 +23,10 @@ struct spi_peripheral {
   Pin SCLK;
 };
 
-struct valid_spi_configs {
-  SPI_TypeDef *spi_handle;
-  uint64_t MOSI;
-  uint64_t MISO;
-  uint64_t SCLK;
-};
-
 struct can_peripheral {
   FDCAN_GlobalTypeDef *can_handle;
   Pin CAN_Rx;
   Pin Can_tx;
-};
-
-struct valid_can_confgis {
-  FDCAN_GlobalTypeDef *can_handle;
-  uint64_t CAN_Rx;
-  uint64_t Can_tx;
 };
 
 struct usart_peripheral {
@@ -58,55 +37,84 @@ struct usart_peripheral {
   uint16_t baud_rate;
 };
 
-struct valid_usart_configs {
-  USART_TypeDef *usart_handle;
-  uint64_t Tx;
-  uint64_t Rx;
-  uint64_t Clk;
+struct pwm_peripheral {
+  TIM_TypeDef *tim_handle;
+  Pin pin;
 };
 
-// Valid Configurations: matches pindef
-inline const std::array<valid_i2c_configs, I2C_INSTANCE_LEN>
-    i2c_peripheral_list{
-        {{I2C1, PA14.global_mask | PB7.global_mask | PB9.global_mask,
-          PA13.global_mask | PA15.global_mask | PB8.global_mask},
-         {I2C2, PA8.global_mask | PF0.global_mask,
-          PA9.global_mask | PC4.global_mask},
-         {I2C3, PB5.global_mask | PC9.global_mask | PC11.global_mask,
-          PA8.global_mask | PC8.global_mask},
-         {I2C4, PB7.global_mask | PC7.global_mask,
-          PA13.global_mask | PC6.global_mask}}};
+// AF for `pin` among one signal's `options`, or -1 if the pin can't carry it
+template <size_t N>
+constexpr int find_af(const std::array<pin_option, N> &options,
+                      const Pin &pin) {
+  if (pin.id == NC_ID) {
+    return -1;
+  }
+  for (const pin_option &o : options) {
+    if (o.id == pin.id) {
+      return o.af;
+    }
+  }
+  return -1;
+}
 
-inline const std::array<valid_spi_configs, SPI_INSTANCE_LEN> spi_peripheral_list{
-    {{SPI1, PA7.global_mask | PB5.global_mask,
-      PA6.global_mask | PB4.global_mask, PA5.global_mask | PB3.global_mask},
-     {SPI2, PA11.global_mask | PB15.global_mask,
-      PA10.global_mask | PB14.global_mask, PB13.global_mask | PF1.global_mask},
-     {SPI3, PB5.global_mask | PC12.global_mask,
-      PB4.global_mask | PC11.global_mask, PB3.global_mask | PC10.global_mask}}};
+/* Pin ownership
+ * Every driver claims its pins here, so two peripherals can never be
+ * configured onto the same pin. Not thread-safe: construct drivers from one
+ * place at startup. */
 
-inline const std::array<valid_can_confgis, CAN_INSTANCE_LEN>
-    can_peripheral_list{{{FDCAN1, PA11.global_mask | PB8.global_mask,
-                          PA12.global_mask | PB9.global_mask},
-                         {FDCAN2, PB5.global_mask | PB12.global_mask,
-                          PB6.global_mask | PB13.global_mask},
-                         {FDCAN3, PA8.global_mask | PB3.global_mask,
-                          PA15.global_mask | PB4.global_mask}}};
+// Pins the board uses for fixed functions; never handed to a driver
+inline constexpr std::array<uint8_t, 9> RESERVED_PINS{
+    PA11_ID, PA12_ID, // USB_DM / USB_DP
+    PA13_ID, PA14_ID, // SWDIO / SWCLK (debugger)
+    PC14_ID, PC15_ID, // LSE crystal
+    PF0_ID,  PF1_ID,  // HSE crystal
+    PG10_ID,          // NRST
+};
 
-inline const std::array<valid_usart_configs, USART_INSTANCE_LEN>
-    usart_peripheral_list{
-        {{USART1, PA9.global_mask | PB6.global_mask | PC4.global_mask,
-          PA10.global_mask | PB7.global_mask | PC5.global_mask,
-          PA8.global_mask},
-         {USART2, PA2.global_mask | PA14.global_mask | PB3.global_mask,
-          PA3.global_mask | PA15.global_mask | PB4.global_mask,
-          PA4.global_mask | PB5.global_mask},
-         {USART3, PB9.global_mask | PB10.global_mask | PC10.global_mask,
-          PB8.global_mask | PB11.global_mask | PC11.global_mask,
-          PB12.global_mask | PC12.global_mask},
-         {UART4, PC10.global_mask, PC11.global_mask, 0},
-         {UART5, PC12.global_mask, PD2.global_mask, 0},
-         {LPUART1, PA2.global_mask | PB11.global_mask | PC1.global_mask,
-          PA3.global_mask | PB10.global_mask | PC0.global_mask, 0}}};
+inline std::bitset<PIN_ID_COUNT> claimed_pins;
+
+inline bool pin_is_available(const Pin &pin) {
+  if (pin.id >= PIN_ID_COUNT || claimed_pins[pin.id]) {
+    return false; // NC, invalid, or already owned by a driver
+  }
+  for (uint8_t reserved : RESERVED_PINS) {
+    if (pin.id == reserved) {
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool claim_pin(const Pin &pin) {
+  if (!pin_is_available(pin)) {
+    return false;
+  }
+  claimed_pins[pin.id] = true;
+  return true;
+}
+
+inline void release_pin(const Pin &pin) {
+  if (pin.id < PIN_ID_COUNT) {
+    claimed_pins[pin.id] = false;
+  }
+}
+
+inline void enable_port_clock(GPIO_TypeDef *port) {
+  if (port == GPIOA) {
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+  } else if (port == GPIOB) {
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+  } else if (port == GPIOC) {
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+  } else if (port == GPIOD) {
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+  } else if (port == GPIOE) {
+    __HAL_RCC_GPIOE_CLK_ENABLE();
+  } else if (port == GPIOF) {
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+  } else if (port == GPIOG) {
+    __HAL_RCC_GPIOG_CLK_ENABLE();
+  }
+}
 
 #endif /*PERIPHERAL_MAP_H*/
