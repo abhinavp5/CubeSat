@@ -1,5 +1,6 @@
 #include "app_main.h"
 
+#include "AdcsSpiTask.h"
 #include "CanTask.h"
 #include "DownlinkTask.h"
 #include "HousekeepingTask.h"
@@ -8,6 +9,8 @@
 #include "ReadFromCameraTask.h"
 #include "SpaceCanControllerTask.h"
 #include "WriteToFlashTask.h"
+#include "adcs.h"
+#include "pindef.h"
 
 /*
 Sensors to wire
@@ -46,12 +49,11 @@ void app_main() {
   //  createQueues();
   //  createMutexes();
 
+  static Adcs adcs{PA6, PA7, PA5};
+
   createCanTask();
   createWriteToFlashTask();
+  createAdcsSpiTask(&adcs);
   createReadFromCameraTask();
-  createMotorControllerTask();
-  createModeManagerTask();
-  createSpaceCanControllerTask();
-  createHousekeepingTask();
-  createDownlinkTask();
+  createMotorControllerTask(&adcs);
 }
