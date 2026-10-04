@@ -1,6 +1,6 @@
 #include "app_main.h"
 
-#include "AdcsSpiTask.h"
+#include "AdcsTask.h"
 #include "CanTask.h"
 #include "DownlinkTask.h"
 #include "HousekeepingTask.h"
@@ -45,15 +45,15 @@ stablize,
 // Called once from StartDefaultTask (Core/Src/app_freertos.c) after the
 // scheduler is already running, so tasks created here start immediately.
 void app_main() {
-  // TODO: implement these when nessecary
-  //  createQueues();
-  //  createMutexes();
 
+  //  Queues
+  QueueHandle_t Adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  // Share instances
   static Adcs adcs{PA6, PA7, PA5};
 
   createCanTask();
   createWriteToFlashTask();
-  createAdcsSpiTask(&adcs);
+  createAdcsTask(&adcs, &Adcs_queue);
+  createMotorControllerTask(&adcs, &Adcs_queue);
   createReadFromCameraTask();
-  createMotorControllerTask(&adcs);
 }

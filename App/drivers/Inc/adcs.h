@@ -7,7 +7,7 @@
 #include <cstdint>
 
 // 37 Bytes
-struct __attribute__((packed)) ADCSsample {
+struct rx_adcs_packet {
   uint8_t sync;
   uint8_t sequence_number;
   uint32_t timestamp;
@@ -17,6 +17,12 @@ struct __attribute__((packed)) ADCSsample {
   uint16_t crc;
 };
 
+struct ADCSsample {
+  uint32_t timestamp;
+  float quaternion[4];
+  float gyro[3];
+};
+
 class Adcs {
 private:
   SPI spi_;
@@ -24,18 +30,19 @@ private:
 
   // Length-1 mailbox: producer overwrites, consumers peek. Keeps the latest
   // attitude instead of a backlog of stale ones.
-  QueueHandle_t latestSample_ = nullptr;
-  bool _validate_adcs_frame(const ADCSsample &sample);
+  QueueHandle_t sample_queue_ = nullptr;
+  ADCSsample latest_sample_;
+  bool _validate_adcs_frame(const rx_adcs_packet &packet);
 
 public:
   Adcs(Pin MISO, Pin MOSI, Pin SCLK);
   uint16_t calculate_crc16_ccitt(const uint8_t *data, size_t length) const;
-  bool init();
+  bool init(QueueHandle_t &adcs_write_queue);
 
   bool poll();
 
   bool latest(ADCSsample &out, TickType_t wait = 0) const {
-    return xQueuePeek(latestSample_, &out, wait) == pdTRUE;
+    return xQueuePeek(sample_queue_, &out, wait) == pdTRUE;
   }
 };
 
