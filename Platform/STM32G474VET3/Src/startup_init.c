@@ -23,7 +23,6 @@
 #include "fdcan.h"
 #include "gpio.h"
 #include "rtc.h"
-#include "spi.h"
 #include "tim.h"
 #include "usb.h"
  // <-- This line changed when importing/* Private includes ----------------------------------------------------------*/
@@ -178,10 +177,10 @@ void startup_init(void)
     MX_FDCAN1_Init();
     MX_FDCAN2_Init();
     MX_RTC_Init();
-    MX_SPI1_Init();
+    // MX_SPI1_Init(); // SPI is configured by App/drivers (SPI::init)
     // MX_TIM1_Init();
     MX_USB_PCD_Init();
-    MX_SPI2_Init();
-    MX_SPI4_Init();
+    // MX_SPI2_Init();
+    // MX_SPI4_Init();
     // MX_TIM2_Init();
 }

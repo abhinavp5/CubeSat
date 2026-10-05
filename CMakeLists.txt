@@ -32,6 +32,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
+# adding Eigen library
+find_package(Eigen3 REQUIRED NO_MODULE)
+
 # Enable CMake support for ASM and C languages
 enable_language(C CXX ASM)
 
@@ -41,16 +44,17 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
-# Startup is ours (Rivanna3S pattern): main() is App/startup.cpp and I2C is
-# set up at runtime by the imported CubeMX code in Platform/STM32G474VET3, so
-# drop CubeMX's main.c and i2c.c. Filtering survives CubeMX regeneration.
+# Startup is ours (Rivanna3S pattern): main() is App/startup.cpp and I2C/SPI
+# are set up at runtime by the imported CubeMX code in Platform/STM32G474VET3,
+# so drop CubeMX's main.c / i2c.c / spi.c / tim.c. Filtering survives CubeMX
+# regeneration.
 get_target_property(PROJECT_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
-list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c)\\.c$")
-list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|tim)\\.c$")
+list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|spi|tim)\\.c$")
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCES}")
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Platform/STM32G474VET3/Src/startup_init.c
     Platform/STM32G474VET3/Src/i2c.c
+    Platform/STM32G474VET3/Src/spi.c
     Platform/STM32G474VET3/Src/tim.c
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Platform/STM32G474VET3/Inc)
@@ -109,6 +113,6 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
-
+    Eigen3::Eigen
     # Add user defined libraries
 )

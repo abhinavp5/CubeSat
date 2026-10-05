@@ -1,8 +1,9 @@
 #include "GimbalAxis.h"
-#include "Endcoder.h"
+#include "Encoder.h"
 #include "ServoMotor.h"
 
-GimbalAxis::GimbalAxis(ServoMotor &motor, Encoder &encoder) {}
+GimbalAxis::GimbalAxis(ServoMotor &motor, Encoder &encoder)
+    : motor_{motor}, encoder_{encoder} {}
 
 void GimbalAxis::setTarget(float angle_rad) {};
 void GimbalAxis::update(const EncoderSample &sample) {};

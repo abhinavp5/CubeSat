@@ -26,7 +26,7 @@ private:
   uint8_t sda_af_ = 0; // GPIO alternate function for each pin
   uint8_t scl_af_ = 0;
   I2C_HandleTypeDef *hal_ = nullptr; // hi2cN from the imported i2c.c
-  DMA_HandleTypeDef hdma_rx_{}; // RX DMA channel for start_transfer
+  DMA_HandleTypeDef hdma_rx_{};      // RX DMA channel for start_transfer
   inline static std::bitset<I2C_INSTANCE_LEN> occupied_map_;
   Pin sda_;
   Pin scl_;
@@ -71,6 +71,7 @@ public:
   void stop_transfer();
   uint16_t get_errors() const;
   uint16_t get_overruns() const;
+  bool get_initalized() const;
 
   /* Consumer side: idx comes from the task notification value. Call release()
    * once done with the frame so DMA may reuse that slot. */
