@@ -15,6 +15,7 @@ private:
       5; // status, raw angle H, raw angle L, angle H, angle L
 
 public:
+  Encoder(Pin SDA, Pin SCL);
   bool init();
   bool start();
   /* notification is the xTaskNotifyWait 3rd argument*/

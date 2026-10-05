@@ -1,7 +1,10 @@
 #include "MotorControllerTask.h"
+#include "Encoder.h"
 #include "GPIODriver.h"
+#include "GimbalAxis.h"
 #include "I2cDriver.h"
 #include "PWMOut.h"
+#include "ServoMotor.h"
 #include "TaskCommon.h"
 #include "adcs.h"
 #include "configs.h"
@@ -9,6 +12,7 @@
 #include "pindef.h"
 #include "queue.h"
 #include "stm32g474xx.h"
+#include <Eigen/Geometry>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,15 +20,47 @@
 
 namespace {
 void motorControllerTask(void *argument) {
+  Encoder encoderX{PB7, PA11}; // finish  encoder pins
+  Encoder encoderY{PA8, PC4};
+  ServoMotor motorX{PC3, PC0, PC1, PC2}; // TODO: verify enable pin on PCB
+  ServoMotor motorY{PF2, PA0, PA1, PA2}; // TODO: verify enable pin on PCB
+  GimbalAxis axisX{motorX, encoderX};
+  GimbalAxis axisY{motorY, encoderY};
+
+  axisX.init(); // TODO: might not need these
+  axisY.init();
+  axisX.start();
+  axisY.start();
+
   config::adcs adcs_config = *static_cast<config::adcs *>(argument);
   QueueHandle_t adcs_queue = *adcs_config.queue;
+
   while (1) {
     ADCSsample adcs_sample;
     if ((xQueueReceive(adcs_queue, &adcs_sample, portMAX_DELAY))) {
-      // The data has succesfully arrived this task blcok indefefinetly
+      // Convert quaternions to euler angels
+      Eigen::Quaterniond cur_attitude{
+          adcs_sample.quaternion[0], adcs_sample.quaternion[1],
+          adcs_sample.quaternion[2], adcs_sample.quaternion[3]};
+
+      // TODO: check if this is nessecary might not even be nessecary as adcs
+      // group alreayd normalizes
+      cur_attitude.normalize();
+
+      // Rotation Matrix
+      Eigen::Matrix3f rot_matrix = cur_attitude.toRotationMatrix();
+      Eigen::Vector3f angles = rot_matrix.canonicalEulerAngles(2, 1, 0);
+
+      float targetRoll = angles[1];
+      float targetPitch = angles[2];
+      axisX.setTarget(-targetRoll);
+      axisX.setTarget(-targetPitch);
+
+      // TODO: might need to add the gyro values to thes estimates using the
+      // timestamp aswell
+      //
     }
   }
-}
 
 } // namespace
 

@@ -32,18 +32,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
+# adding Eigen library
+find_package(Eigen3 REQUIRED NO_MODULE)
+
 # Enable CMake support for ASM and C languages
 enable_language(C CXX ASM)
 
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
-
-# Eigen is header-only and vendored so firmware builds work offline.
-add_library(eigen_headers INTERFACE)
-target_include_directories(eigen_headers INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/eigen-3.4.1
-)
-add_library(Eigen3::Eigen ALIAS eigen_headers)
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
@@ -118,6 +114,5 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
     Eigen3::Eigen
-
     # Add user defined libraries
 )

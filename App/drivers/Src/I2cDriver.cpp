@@ -280,6 +280,7 @@ void I2C::isr_error_callback() {
 
 uint16_t I2C::get_errors() const { return errors_; }
 uint16_t I2C::get_overruns() const { return overruns_; }
+bool I2C::get_initalized() const { return initalized_; }
 
 I2C *I2C::handle(I2C_HandleTypeDef *hi2c) {
   // Match on the handle itself so callbacks for handles this driver doesn't

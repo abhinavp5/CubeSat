@@ -8,6 +8,8 @@ private:
 
 public:
   GimbalAxis(ServoMotor &motor, Encoder &encoder);
+  bool init();
+  bool start();
   void setTarget(float angle_rad);
-  void update(const EncoderSample & sample);
+  void update(const EncoderSample &sample);
 };

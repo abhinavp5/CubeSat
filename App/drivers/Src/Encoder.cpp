@@ -1,6 +1,11 @@
 #include "Encoder.h"
 #include "I2cDriver.h"
 
+Encoder::Encoder(Pin SDA, Pin SCL) {
+  bus_ = I2C(SDA, SCL); // TODO:check for copy assignent operator
+  initalized_ = bus_.get_initalized();
+}
+
 bool Encoder::init() {
   // TODO:
   return true;
