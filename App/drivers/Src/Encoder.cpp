@@ -1,12 +1,53 @@
 #include "Encoder.h"
 #include "I2cDriver.h"
+#include <cstdint>
+#include <cstdio>
+
+//encoder constants 
+namespace {
+  constexpr uint8_t AS5600Addr = 0x36; 
+  constexpr uint8_t StatusReg = 0x0B; //frame starts here
+
+  //not much documentation on if this is the correct order or if it should be flipped 
+  //TODO: come back to this and verify
+  constexpr uint8_t StatusMH = 1u << 3; //magnet is too strong 
+  constexpr uint8_t StatusML = 1u << 4; //magnet is too weak 
+  constexpr uint8_t StatusMD = 1u << 5; //magnet is detected
+  
+  constexpr uint32_t I2cBaud = 400000; //I2C clock speed in bits per sec, this = 400 kHz; AS5600 can support up to 1MHz
+}
 
 Encoder::Encoder(Pin SDA, Pin SCL) // TODO:check for copy assignent operator
   : bus_{SDA, SCL}, initalized_{bus_.get_initalized()} {}
 
 bool Encoder::init() {
-  // TODO:
-  return true;
+  //fail conditions 
+  if (!initialized_) {
+    return false; 
+  }
+  if (!bus_.init(I2cBaud)) {
+    printf("Encoder: I2C init has failed \n");
+    return false; 
+  }
+
+  uint8_t reg = StatusReg; 
+  uint8_t status = 0; //copy of the chip's register if magnet is detected 
+  //print diff messages based on encoder status 
+  if (!bus_.write(AS5600Addr, &reg, 1) || !bus_.read(AS5600Addr, &status, 1)) {
+    printf("Encoder: no response from I2C \n");
+    return false;
+  }
+  if (!(status & StatusMD)) {
+    printf("Encoder: no magnet detected \n");
+    return false; 
+  }
+  if (status & StatusMH) {
+    printf("Encoder: magnet is too strong \n");
+  }
+  if (status & StatusML) {
+    printf("Encoder: magnet is too weak \n");
+  }
+  return true; 
 }
 bool Encoder::start() {
   // TODO:
