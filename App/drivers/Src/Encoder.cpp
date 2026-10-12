@@ -50,8 +50,11 @@ bool Encoder::init() {
   return true; 
 }
 bool Encoder::start() {
-  // TODO:
-  return true;
+  if (!initialized_) {
+    return false; 
+  }
+  //i2c method that reads N bytes from the register of the specified loop 
+  return bus_.start_transfer(AS5600Addr, StatusReg, frames_, frame_size);
 }
 /* notification is the xTaskNotifyWait 3rd argument*/
 bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
