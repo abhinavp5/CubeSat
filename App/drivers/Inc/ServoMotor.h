@@ -8,12 +8,20 @@
 #include "stm32g4xx_hal.h"
 #include <array>
 #include <bitset>
+#include <cstdint>
 
 class ServoMotor {
 private:
+  static constexpr uint32_t PWM_FREQ_HZ = 25000; 
+  static constexpr float SUPPLY_V = 12.0f; //12V
+  static constexpr float VOLTAGE_LIMIT = 3.0f; //3V - change if needed and verify w real motors (resistance bw 2 phase wires/current drawn <= max current)
+
   GPIO enable_;
   PWMOut U_, V_, W_;
   bool initalized_ = false;
+  bool enabled_ = false; 
+
+  void setPWMOut(float a, float b, float c) ;
 
 public:
   ServoMotor(Pin En, Pin U, Pin V, Pin W);
