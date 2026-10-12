@@ -16,10 +16,10 @@ private:
   static constexpr float SUPPLY_V = 12.0f; //12V
   static constexpr float VOLTAGE_LIMIT = 3.0f; //3V - change if needed and verify w real motors (resistance bw 2 phase wires/current drawn <= max current)
 
-  GPIO enable_;
+  GPIO enable_; //hardware 
   PWMOut U_, V_, W_;
   bool initalized_ = false;
-  bool enabled_ = false; 
+  bool enabled_ = false; //software flag used in enable() and disable()
 
   void setPWMOut(float a, float b, float c) ;
 

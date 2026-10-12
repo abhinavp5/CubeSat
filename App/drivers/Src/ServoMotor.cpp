@@ -8,19 +8,31 @@
 #include <bitset>
 #include <cmath>
 
+/*
+  - constructor
+  - All 3 PWM channels get the same frequency (PWM_FREQ_HZ)
+  - The first PWMOut to init a timer sets that timer's frequency for every channel that shares it
+*/
 ServoMotor::ServoMotor(Pin En, Pin U, Pin V, Pin W)
-    : enable_{En, GPIO::Mode::Output}, U_{U}, V_{V}, W_{W}, initalized_{true} {}
+    : enable_{En, GPIO::Mode::Output}, U_{U, PWM_FREQ_HZ}, V_{V, PWM_FREQ_HZ}, W_{W, PWM_FREQ_HZ}, initalized_{true} {}
 
 /*
   sets up the PWM timers and pins 
 */
 bool ServoMotor::init() {
-  //makes EN low
-  enable_ = false; 
+  if (initalized_) {
+    return true;
+  }
 
-  //50% duty cycle on all 3 phases for no current flow
-  //duty of 0.5 means pin is high half the time; if all 3 phases r 0.5, then no voltage difference bw coils --> no current
-  setPWMOut(0.5, 0.5, 0.5);
+  //check for failure: either EN pin couldn't be claimed (not connected) or timer or timer channel failed
+  if (!enable_.init() || !U_.init() || !V_.init() || !W_.init()) {
+    return false; 
+  }
+
+  enable_.write(false); //driver stays off until enable() is called (just in case)
+  setPWMOut(0.5f, 0.5f, 0.f5); //50% duty cycle = no voltage diff bw coils = no current
+  initialized_ = true; 
+  return true; 
 }
 void ServoMotor::enable() {
   //set 0 voltage PWM
