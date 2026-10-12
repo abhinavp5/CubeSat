@@ -54,7 +54,7 @@ void motorControllerTask(void *argument) {
       float targetRoll = angles[1];
       float targetPitch = angles[2];
       axisX.setTarget(-targetRoll);
-      axisX.setTarget(-targetPitch);
+      axisX.setTarget(-targetPitch); //does this have to be axisY?
 
       // TODO: might need to add the gyro values to thes estimates using the
       // timestamp aswell
