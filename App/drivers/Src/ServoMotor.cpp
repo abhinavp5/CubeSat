@@ -48,8 +48,44 @@ void ServoMotor::disable() {
   enable_.write(false); //then stop hardware 
   setPWMOut(0.5f, 0.5f, 0.5f);
 }
-void ServoMotor::setPhaseVoltage() {
-  // actual FOC output 
+
+/*
+  - U_q and U_d represent the voltage components in the d-q frame (standard coordinate system that rotates with the rotor)
+  - goal: produce a magnetic field pointing 90 degrees ahead of the rotor. since coils r fixed in space and rotor turns 
+          the vector has to be continuously re-aimed
+  - just used standard formulas found online (when 3 coils sit 120 degrees apart)
+  */
+void ServoMotor::setPhaseVoltage(float U_q, float U_d, float angle_el) {
+  if (!enabled_) {
+    return; 
+  }
+  const float Sqrt3Over2 = 0.86602540378f; //for quick use later
+
+  const float sine_angle = sinf(angle_el);
+  const float cos_angle = cosf(angle_el);
+
+  //limits the length of the voltage vector (U_q, U_d) to ensure that the length is <= 3V
+  const float magnitude = sqrtf(U_q * U_q + U_d * U_d); //vector length w pythagorean theorem 
+  if (magnitude > VOLTAGE_LIMIT) {
+    const float scale = VOLTAGE_LIMIT / magnitude; 
+    U_q *= scale;
+    U_d *= scale;
+  }
+
+  //inverse park transform: rotor frame (d, q) --> stationary frame (alpha, beta)
+  //this basically converts vectors from being interms of the rotor to being in terms of the stator
+  const float U_alpha = cos_angle * U_d - sine_angle * U_q; 
+  const float U_beta = sine_angle * U_d + cos_angle * U_q; 
+
+  //inverse clark transform: (alpha, beta) --> 3 phase voltages centered on half the supply voltage
+  //3 phase voltages, each 120 degrees apart; they need to sum to zero
+  const float half_supply = SUPPLY_V * 0.5f; 
+  const float U_a = U_alpha + half_supply; 
+  const float U_b = (-0.5f * U_alpha) + (Sqrt3Over2 * U_beta) + half_supply; 
+  const float U_c = (-0.5f * U_alpha) - (Sqrt3Over2 * U_beta) + half_supply; 
+
+  //phase voltages become the PWM duty cycles 
+  setPWMOut(U_a / SUPPLY_V, U_b / SUPPLY_V, U_c / SUPPLY_V);
 }
 /*
   helper function to write each of the PWM outputs at once 

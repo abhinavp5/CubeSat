@@ -28,7 +28,7 @@ public:
   bool init();
   void enable();
   void disable();
-  void setPhaseVoltage();
+  void setPhaseVoltage(float U_q, float U_d, float angle_el);
 };
 
 #endif /*SERVO_MOTOR_H*/
