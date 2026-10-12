@@ -35,18 +35,18 @@ bool ServoMotor::init() {
   return true; 
 }
 void ServoMotor::enable() {
-  if (!initialized) {
+  if (!initialized_) {
     return;
   }
   //set 0 voltage PWM, then release the driver 
   setPWMOut(0.5f, 0.5f, 0.5f);
   enable_.write(true); //gpio
   enabled_ = true; //software flag
-
-  //raise EN
 }
 void ServoMotor::disable() {
-  // lowers EN
+  enabled_ = false; //clear flag first
+  enable_.write(false); //then stop hardware 
+  setPWMOut(0.5f, 0.5f, 0.5f);
 }
 void ServoMotor::setPhaseVoltage() {
   // actual FOC output 
