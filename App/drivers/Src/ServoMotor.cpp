@@ -14,7 +14,7 @@
   - The first PWMOut to init a timer sets that timer's frequency for every channel that shares it
 */
 ServoMotor::ServoMotor(Pin En, Pin U, Pin V, Pin W)
-    : enable_{En, GPIO::Mode::Output}, U_{U, PWM_FREQ_HZ}, V_{V, PWM_FREQ_HZ}, W_{W, PWM_FREQ_HZ}, initalized_{true} {}
+    : enable_{En, GPIO::Mode::Output}, U_{U, PWM_FREQ_HZ}, V_{V, PWM_FREQ_HZ}, W_{W, PWM_FREQ_HZ} {}
 
 /*
   sets up the PWM timers and pins 
@@ -30,12 +30,18 @@ bool ServoMotor::init() {
   }
 
   enable_.write(false); //driver stays off until enable() is called (just in case)
-  setPWMOut(0.5f, 0.5f, 0.f5); //50% duty cycle = no voltage diff bw coils = no current
+  setPWMOut(0.5f, 0.5f, 0.5f); //50% duty cycle = no voltage diff bw coils = no current
   initialized_ = true; 
   return true; 
 }
 void ServoMotor::enable() {
-  //set 0 voltage PWM
+  if (!initialized) {
+    return;
+  }
+  //set 0 voltage PWM, then release the driver 
+  setPWMOut(0.5f, 0.5f, 0.5f);
+  enable_.write(true); //gpio
+  enabled_ = true; //software flag
 
   //raise EN
 }
