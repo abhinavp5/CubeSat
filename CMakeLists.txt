@@ -33,7 +33,7 @@ project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
 # adding Eigen library
-find_package(Eigen3 REQUIRED NO_MODULE)
+find_package(Eigen3 NO_MODULE)
 
 # Enable CMake support for ASM and C languages
 enable_language(C CXX ASM)
@@ -113,6 +113,6 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
-    Eigen3::Eigen
+    $<TARGET_NAME_IF_EXISTS:Eigen3::Eigen>
     # Add user defined libraries
 )
