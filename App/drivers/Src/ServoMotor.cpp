@@ -25,10 +25,11 @@ bool ServoMotor::init() {
   }
 
   //check for failure: either EN pin couldn't be claimed (not connected) or timer or timer channel failed
-  if (!enable_.init() || !U_.init() || !V_.init() || !W_.init()) {
+  if (!U_.init() || !V_.init() || !W_.init()) {
     return false; 
   }
-
+  enable.init(); 
+  
   enable_.write(false); //driver stays off until enable() is called (just in case)
   setPWMOut(0.5f, 0.5f, 0.5f); //50% duty cycle = no voltage diff bw coils = no current
   initialized_ = true; 
