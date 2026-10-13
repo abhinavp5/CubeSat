@@ -71,7 +71,7 @@ public:
   void stop_transfer();
   uint16_t get_errors() const;
   uint16_t get_overruns() const;
-  bool get_initalized() const;
+  bool get_initialized() const;
 
   /* Consumer side: idx comes from the task notification value. Call release()
    * once done with the frame so DMA may reuse that slot. */
