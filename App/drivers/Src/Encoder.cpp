@@ -58,6 +58,25 @@ bool Encoder::start() {
 }
 /* notification is the xTaskNotifyWait 3rd argument*/
 bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
-  // TODO:
+  //i2c stream failed || notification doesn't fit in the driver's double buffers
+  //won't be able to parse of either r true
+  if (notification == I2C:ERROR_STATE || notification > 1) {
+    return false 
+  }
+  const uint8_t *f = bus_.frame(notification);
+  const uint8_t status = f[0];
+
+  //building the 12 bit angle
+  const uint16_t raw = static_cast<uint16_t>(((f[1] & 0x0F) << 8) | f[2]);
+
+  //done w buffer so let ISR reuse it --> clears pending_ flag
+  bus_.release(); 
+
+  if (!(status & StatusMD)) { //magnet is lost so angle isn't trustworthy
+    return false;
+  }
+
+  sample.angle = raw; 
+  sample.tick = xTaskGetTickCount(); 
   return true;
 }
