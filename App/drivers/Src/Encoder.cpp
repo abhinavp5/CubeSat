@@ -9,7 +9,7 @@ namespace {
   constexpr uint8_t StatusReg = 0x0B; //frame starts here
 
   //not much documentation on if this is the correct order or if it should be flipped 
-  //TODO: come back to this and verify
+  //TODO: come back to this and verify w a datasheet
   constexpr uint8_t StatusMH = 1u << 3; //magnet is too strong 
   constexpr uint8_t StatusML = 1u << 4; //magnet is too weak 
   constexpr uint8_t StatusMD = 1u << 5; //magnet is detected
@@ -17,7 +17,7 @@ namespace {
   constexpr uint32_t I2cBaud = 400000; //I2C clock speed in bits per sec, this = 400 kHz; AS5600 can support up to 1MHz
 }
 
-Encoder::Encoder(Pin SDA, Pin SCL) // TODO:check for copy assignent operator
+Encoder::Encoder(Pin SDA, Pin SCL) 
   : bus_{SDA, SCL}, initialized_{bus_.get_initialized()} {}
 
 bool Encoder::init() {
@@ -31,7 +31,7 @@ bool Encoder::init() {
   }
 
   uint8_t reg = StatusReg; 
-  uint8_t status = 0; //copy of the chip's register if magnet is detected 
+  uint8_t status = 0; //copy of the chip's status register
   //print diff messages based on encoder status 
   if (!bus_.write(AS5600Addr, &reg, 1) || !bus_.read(AS5600Addr, &status, 1)) {
     printf("Encoder: no response from I2C \n");
@@ -53,15 +53,15 @@ bool Encoder::start() {
   if (!initialized_) {
     return false; 
   }
-  //i2c method that reads N bytes from the register of the specified loop 
+  //i2c method that reads N bytes from the register of the specified decvice  
   return bus_.start_transfer(AS5600Addr, StatusReg, frames_, frame_size);
 }
 /* notification is the xTaskNotifyWait 3rd argument*/
 bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
   //i2c stream failed || notification doesn't fit in the driver's double buffers
   //won't be able to parse of either r true
-  if (notification == I2C:ERROR_STATE || notification > 1) {
-    return false 
+  if (notification == I2C::ERROR_STATE || notification > 1) {
+    return false;
   }
   const uint8_t *f = bus_.frame(notification);
   const uint8_t status = f[0];
