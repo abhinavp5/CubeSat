@@ -72,13 +72,13 @@ void DMA1_Channel4_IRQHandler(void) { I2C::irq_dma(3); }
 }
 I2C::I2C(Pin SDA, Pin SCL) : sda_{SDA}, scl_{SCL} {
   if (_validate_i2c_pins()) {
-    initalized_ = true;
+    initialized_ = true;
   }
   // If it reaches here than not a valid configurations
 }
 
 bool I2C::init(uint32_t baudrate) {
-  if (!initalized_) {
+  if (!initialized_) {
     return false; // invalid pins or peripheral already claimed
   }
   if (hw_ready_) {
@@ -280,7 +280,7 @@ void I2C::isr_error_callback() {
 
 uint16_t I2C::get_errors() const { return errors_; }
 uint16_t I2C::get_overruns() const { return overruns_; }
-bool I2C::get_initalized() const { return initalized_; }
+bool I2C::get_initialized() const { return initialized_; }
 
 I2C *I2C::handle(I2C_HandleTypeDef *hi2c) {
   // Match on the handle itself so callbacks for handles this driver doesn't
