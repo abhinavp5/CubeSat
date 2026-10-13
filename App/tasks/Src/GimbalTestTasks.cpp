@@ -17,6 +17,17 @@ constexpr float kDegToRad = 0.0174532925f;
 // Test 2 commands, set by the console, used by the open-loop task
 std::atomic<float> ol_velocity{0.0f}; // mechanical rad/s
 std::atomic<float> ol_volts{1.0f};    // ~0.4 A peak on the 2804
+constexpr float kMaxTestVolts = 2.0f; // Test 2 limit for `u` (~0.8 A peak)
+constexpr int kPolePairs = 7;         // 2804 motor
+
+// Spin the field of one motor at `velocity` (MECHANICAL rad/s). `angle` is
+// that motor's field angle (electrical), kept between calls.
+void spinOpenLoop(ServoMotor &motor, float &angle, float velocity, float volts,
+                  float dt) {
+  constexpr float kTwoPi = 6.28318531f;
+  angle = fmodf(angle + velocity * kPolePairs * dt, kTwoPi);
+  motor.setPhaseVoltage(0.0f, volts, angle);
+}
 
 // The project's printf (newlib-nano) can't print floats, so format them here.
 // Returns `buf`, e.g. "-12.34".
@@ -84,6 +95,8 @@ void openLoopTestTask(void *argument) {
   if (cfg.motor_y) {
     cfg.motor_y->enable();
   }
+  float angle_x = 0.0f; // field angles (electrical)
+  float angle_y = 0.0f;
   TickType_t last = xTaskGetTickCount();
   while (1) {
     vTaskDelay(1); // ~1 kHz
@@ -93,10 +106,10 @@ void openLoopTestTask(void *argument) {
     const float v = ol_velocity.load();
     const float u = ol_volts.load();
     if (cfg.motor_x) {
-      cfg.motor_x->openLoopVelocity(v, u, dt);
+      spinOpenLoop(*cfg.motor_x, angle_x, v, u, dt);
     }
     if (cfg.motor_y) {
-      cfg.motor_y->openLoopVelocity(v, u, dt);
+      spinOpenLoop(*cfg.motor_y, angle_y, v, u, dt);
     }
   }
 }
@@ -109,7 +122,7 @@ void printHelp(int test) {
   } else if (test == 2) {
     printf("v <rad/s>  spin speed (6.28 = 1 rev/s, negative = reverse)\n");
     printf("u <volts>  field strength (default 1.0, max %d)\n",
-           static_cast<int>(ServoMotor::kMaxVolts));
+           static_cast<int>(kMaxTestVolts));
     printf("s          stop (speed 0)\n");
   } else {
     printf("x / y      choose the axis the next commands apply to\n");
@@ -155,8 +168,8 @@ void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
       if (u < 0.0f) {
         u = 0.0f;
       }
-      if (u > ServoMotor::kMaxVolts) {
-        u = ServoMotor::kMaxVolts;
+      if (u > kMaxTestVolts) {
+        u = kMaxTestVolts;
       }
       ol_volts.store(u);
       printf("volts = %s V\n", fmt(b1, sizeof b1, u));

@@ -4,7 +4,7 @@
 namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kTwoPi = 6.28318531f;
-constexpr int kPP = ServoMotor::kPolePairs;
+constexpr int kPP = 7; // 2804 motor: 7 pole pairs
 constexpr float kPole = kTwoPi / kPP; // one electrical turn = 51.4 deg mech
 
 // ---- Tuning: placeholders until tested on the bench ----
@@ -94,7 +94,7 @@ bool GimbalAxis::calibrate() {
 
   // 1) Ramp up a field at angle 0 so the rotor snaps there gently
   for (int i = 1; i <= 50; ++i) {
-    motor_.setField(kAlignVolts * i / 50.0f, 0.0f);
+    motor_.setPhaseVoltage(0.0f, kAlignVolts * i / 50.0f, 0.0f);
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   vTaskDelay(pdMS_TO_TICKS(700));
@@ -105,7 +105,7 @@ bool GimbalAxis::calibrate() {
 
   // 2) Turn the field half an electrical turn (~26 deg mechanical)
   for (int i = 1; i <= 100; ++i) {
-    motor_.setField(kAlignVolts, kPi * i / 100.0f);
+    motor_.setPhaseVoltage(0.0f, kAlignVolts, kPi * i / 100.0f);
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   vTaskDelay(pdMS_TO_TICKS(300));
@@ -128,7 +128,7 @@ bool GimbalAxis::calibrate() {
 
   // 3) Turn back to field angle 0 and record exactly where the rotor sits
   for (int i = 99; i >= 0; --i) {
-    motor_.setField(kAlignVolts, kPi * i / 100.0f);
+    motor_.setPhaseVoltage(0.0f, kAlignVolts, kPi * i / 100.0f);
     vTaskDelay(pdMS_TO_TICKS(10));
   }
   vTaskDelay(pdMS_TO_TICKS(500));
@@ -145,7 +145,7 @@ bool GimbalAxis::calibrate() {
   slipped_ = false;
   slip_count_ = 0;
   have_tick_ = false;
-  motor_.setField(kHoldVolts, f_cmd_);
+  motor_.setPhaseVoltage(0.0f, kHoldVolts, f_cmd_);
   calibrated_ = true;
   return true;
 }
@@ -173,7 +173,7 @@ void GimbalAxis::update(const EncoderSample &s) {
 
   const bool use_encoder = (mode_ != Mode::OpenLoop);
   if (use_encoder && !s.magnet_ok) {
-    motor_.setField(0.0f, f_cmd_); // bad reading: go limp, don't act on it
+    motor_.setPhaseVoltage(0.0f, 0.0f, f_cmd_); // bad reading: go limp, don't act on it
     return;
   }
 
@@ -237,5 +237,5 @@ void GimbalAxis::update(const EncoderSample &s) {
     }
   }
 
-  motor_.setField(moving ? kMoveVolts : kHoldVolts, f_cmd_);
+  motor_.setPhaseVoltage(0.0f, moving ? kMoveVolts : kHoldVolts, f_cmd_);
 }
