@@ -64,7 +64,7 @@ bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
     return false;
   }
   const uint8_t *f = bus_.frame(notification);
-  const uint8_t status = f[0];
+  const uint8_t status = f[0]; //0-status, 1-raw angle high, 2-raw angle low, 3-angle high, 4-angle low
 
   //building the 12 bit angle
   const uint16_t raw = static_cast<uint16_t>(((f[1] & 0x0F) << 8) | f[2]);
