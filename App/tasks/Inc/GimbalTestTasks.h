@@ -1,0 +1,39 @@
+#ifndef GIMBAL_TEST_TASKS_H
+#define GIMBAL_TEST_TASKS_H
+
+// Small tasks used only for the bench tests. They call the same driver
+// classes as the flight code; they just get their commands from the serial
+// terminal instead of from the ADCS.
+//
+//   Test 1  createEncoderTestTask (one per encoder) + createConsoleTask
+//   Test 2  createOpenLoopTestTask                  + createConsoleTask
+//   Test 3  createGimbalAxisTask (one per axis)     + createConsoleTask
+
+#include "Encoder.h"
+#include "FreeRTOS.h"
+#include "GPIODriver.h"
+#include "ServoMotor.h"
+#include "task.h"
+
+struct EncoderTestTaskConfig {
+  const char *name;
+  int axis_index; // gimbal::kAxisX or gimbal::kAxisY (where to publish)
+  Encoder *encoder;
+};
+
+struct OpenLoopTestTaskConfig {
+  ServoMotor *motor_x; // either may be nullptr
+  ServoMotor *motor_y;
+};
+
+struct ConsoleTaskConfig {
+  int test_number; // 1, 2 or 3
+  GPIO *led;       // toggled on every status print; may be nullptr
+};
+
+// Every config must stay alive forever (make it static).
+TaskHandle_t createEncoderTestTask(EncoderTestTaskConfig *config);
+TaskHandle_t createOpenLoopTestTask(OpenLoopTestTaskConfig *config);
+TaskHandle_t createConsoleTask(ConsoleTaskConfig *config);
+
+#endif /* GIMBAL_TEST_TASKS_H */
