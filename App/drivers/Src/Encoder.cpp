@@ -23,6 +23,7 @@ Encoder::Encoder(Pin SDA, Pin SCL)
 bool Encoder::init() {
   //fail conditions 
   if (!initialized_) {
+    printf("Encoder: I2C pins invalid or already taken \n");
     return false; 
   }
   if (!bus_.init(I2cBaud)) {
@@ -34,7 +35,7 @@ bool Encoder::init() {
   uint8_t status = 0; //copy of the chip's status register
   //print diff messages based on encoder status 
   if (!bus_.write(AS5600Addr, &reg, 1) || !bus_.read(AS5600Addr, &status, 1)) {
-    printf("Encoder: no response from I2C \n");
+    printf("Encoder: no response from I2C (check wiring) \n");
     return false;
   }
   if (!(status & StatusMD)) {
@@ -49,13 +50,12 @@ bool Encoder::init() {
   }
   return true; 
 }
+
 bool Encoder::start() {
-  if (!initialized_) {
-    return false; 
-  }
   //i2c method that reads N bytes from the register of the specified decvice  
   return bus_.start_transfer(AS5600Addr, StatusReg, frames_, frame_size);
 }
+
 /* notification is the xTaskNotifyWait 3rd argument*/
 bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
   //i2c stream failed || notification doesn't fit in the driver's double buffers
@@ -72,11 +72,26 @@ bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
   //done w buffer so let ISR reuse it --> clears pending_ flag
   bus_.release(); 
 
-  if (!(status & StatusMD)) { //magnet is lost so angle isn't trustworthy
-    return false;
-  }
-
+  sample.status = status; 
+  sample.magnet_detected = (status & StatusMD); 
   sample.angle = raw; 
   sample.tick = xTaskGetTickCount(); 
   return true;
+}
+
+//sleeps until the interrupt notifies the task --> then passes the notif value to parse
+bool Encoder::read(EncoderSample &sample, TickType_t timeout) {
+  uint32_t notif = 0; 
+  if (xTaskNotifyWait(0, 0, &notif, timeout) != pdTRUE) { //!pdTRUE/pdFALSE means we timed out
+    return false;
+  }
+  return parse(notif, sample);
+}
+
+//recovery path after a read error
+//this stops the stream, waits for 2ms, then starts again
+bool Encoder::restart() {
+  bus_.stop_transfer(); 
+  vTaskDelay(pdMS_TO_TICKS(2)); //converts 2 ms to ticks 
+  return start();
 }
