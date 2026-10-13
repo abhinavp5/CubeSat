@@ -41,7 +41,9 @@ bool GimbalAxis::init() {
 
 bool GimbalAxis::start() {
   calibrated_ = false;
-  if (!ready_) {
+  // Retry init if it failed at power-up (e.g. the magnet wasn't in place),
+  // so fixing the hardware doesn't need a reset
+  if (!ready_ && !init()) {
     return false;
   }
   if (!encoder_.start()) {
