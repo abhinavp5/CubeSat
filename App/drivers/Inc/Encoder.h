@@ -11,7 +11,7 @@ struct EncoderSample {
 class Encoder {
 private:
   I2C bus_;
-  bool initalized_ = false;
+  bool initialized_ = false;
   static constexpr uint8_t frame_size = 5; // status, raw angle H, raw angle L, angle H, angle L
   uint8_t frames_[2 * frame_size] {}; //2 frames
 

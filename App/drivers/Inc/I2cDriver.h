@@ -19,7 +19,7 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c);
 
 class I2C {
 private:
-  bool initalized_ = false; // pins valid and peripheral claimed
+  bool initialized_ = false; // pins valid and peripheral claimed
   bool hw_ready_ = false;   // init() configured clocks, pins, I2C and DMA
   i2c_peripheral peripheral_{};
   uint8_t index_ = 0;  // 0..3 -> I2C1..I2C4

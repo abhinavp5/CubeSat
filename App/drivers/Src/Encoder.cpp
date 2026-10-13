@@ -18,7 +18,7 @@ namespace {
 }
 
 Encoder::Encoder(Pin SDA, Pin SCL) // TODO:check for copy assignent operator
-  : bus_{SDA, SCL}, initalized_{bus_.get_initalized()} {}
+  : bus_{SDA, SCL}, initialized_{bus_.get_initialized()} {}
 
 bool Encoder::init() {
   //fail conditions 

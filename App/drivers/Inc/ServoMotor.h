@@ -18,7 +18,7 @@ private:
 
   GPIO enable_; //hardware 
   PWMOut U_, V_, W_;
-  bool initalized_ = false;
+  bool initialized_ = false;
   bool enabled_ = false; //software flag used in enable() and disable()
 
   void setPWMOut(float a, float b, float c) ;

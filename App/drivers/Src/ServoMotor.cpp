@@ -20,7 +20,7 @@ ServoMotor::ServoMotor(Pin En, Pin U, Pin V, Pin W)
   sets up the PWM timers and pins 
 */
 bool ServoMotor::init() {
-  if (initalized_) {
+  if (initialized_) {
     return true;
   }
 
