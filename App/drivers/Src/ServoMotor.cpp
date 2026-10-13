@@ -28,8 +28,8 @@ bool ServoMotor::init() {
   if (!U_.init() || !V_.init() || !W_.init()) {
     return false; 
   }
-  enable.init(); 
-  
+  enable_.init(); 
+
   enable_.write(false); //driver stays off until enable() is called (just in case)
   setPWMOut(0.5f, 0.5f, 0.5f); //50% duty cycle = no voltage diff bw coils = no current
   initialized_ = true; 

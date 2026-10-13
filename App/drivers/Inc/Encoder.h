@@ -7,7 +7,7 @@ struct EncoderSample {
   uint16_t angle;  // 0..4095 = 0..360 degrees
   TickType_t tick; // when it was read
   uint8_t status; //encoder status byte (magnet bits) 
-  bool magnet_detected; //status telling us that the magnet has been detected 
+  bool magnet_ok; //status telling us that the magnet has been detected 
   float radians() const { return angle * (6.28318531f / 4096.0f); } //converts angle to radians since GimbalAxis needs radians
 };
 

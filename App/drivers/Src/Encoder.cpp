@@ -73,7 +73,7 @@ bool Encoder::parse(uint32_t notification, EncoderSample &sample) {
   bus_.release(); 
 
   sample.status = status; 
-  sample.magnet_detected = (status & StatusMD); 
+  sample.magnet_ok = (status & StatusMD); 
   sample.angle = raw; 
   sample.tick = xTaskGetTickCount(); 
   return true;
