@@ -1,4 +1,70 @@
 #include "MotorControllerTask.h"
+#include "GimbalShared.h"
+#include "TaskCommon.h"
+#include "adcs.h"
+#include "configs.h"
+#include <math.h>
+
+// Turns the ADCS attitude into gimbal targets. It does not drive the motors:
+// the two gimbal axis tasks (GimbalAxisTask.cpp) do that, reading the targets
+// written here.
+//
+// TODO (confirm with the ADCS team):
+//   - quaternion order: this assumes quaternion[0] is w (scalar first)
+//   - axis frame: which body axis is roll (X) and pitch (Y) for the camera
+namespace {
+void motorControllerTask(void *argument) {
+  const config::adcs &adcs_config = *static_cast<config::adcs *>(argument);
+  QueueHandle_t adcs_queue = *adcs_config.queue;
+
+  while (1) {
+    ADCSsample sample;
+    if (xQueueReceive(adcs_queue, &sample, portMAX_DELAY) != pdTRUE) {
+      continue;
+    }
+    float w = sample.quaternion[0];
+    float x = sample.quaternion[1];
+    float y = sample.quaternion[2];
+    float z = sample.quaternion[3];
+    const float norm = sqrtf(w * w + x * x + y * y + z * z);
+    if (norm < 1e-6f) {
+      continue; // not a valid attitude
+    }
+    w /= norm;
+    x /= norm;
+    y /= norm;
+    z /= norm;
+
+    // Roll (about X) and pitch (about Y), yaw-pitch-roll (Z-Y-X) convention.
+    // Same result as Eigen's canonicalEulerAngles(2, 1, 0)[2] and [1],
+    // without depending on the Eigen version.
+    const float roll =
+        atan2f(2.0f * (w * x + y * z), 1.0f - 2.0f * (x * x + y * y));
+    float s = 2.0f * (w * y - z * x);
+    s = s > 1.0f ? 1.0f : (s < -1.0f ? -1.0f : s);
+    const float pitch = asinf(s);
+
+    // Counter-rotate so the camera stays pointed the same way
+    gimbal::target_rad[gimbal::kAxisX].store(-roll);
+    gimbal::target_rad[gimbal::kAxisY].store(-pitch);
+  }
+}
+} // namespace
+
+TaskHandle_t createMotorControllerTask(Adcs *adcs, QueueHandle_t *queue) {
+  TaskHandle_t handle = nullptr;
+  // static: the task reads it after this function has returned
+  static config::adcs adcs_config{adcs, queue};
+
+  // Bigger than tasks::STACK_SIZE: float math
+  xTaskCreate(motorControllerTask, "Motor Controller Task", 512, &adcs_config,
+              tasks::DEFAULT_PRIORITY + 1, &handle);
+  return handle;
+}
+
+
+/*
+#include "MotorControllerTask.h"
 #include "Encoder.h"
 #include "GPIODriver.h"
 #include "GimbalAxis.h"
@@ -54,7 +120,7 @@ void motorControllerTask(void *argument) {
       float targetRoll = angles[1];
       float targetPitch = angles[2];
       axisX.setTarget(-targetRoll);
-      axisX.setTarget(-targetPitch); //does this have to be axisY?
+      axisX.setTarget(-targetPitch);
 
       // TODO: might need to add the gyro values to thes estimates using the
       // timestamp aswell
@@ -75,3 +141,5 @@ TaskHandle_t createMotorControllerTask(Adcs *adcs, QueueHandle_t *queue) {
               tasks::DEFAULT_PRIORITY + 1, &handle);
   return handle;
 }
+
+*/
