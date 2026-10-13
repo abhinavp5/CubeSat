@@ -14,7 +14,14 @@ def upload(preset="Debug"):
     subprocess.run(
         ["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(binary)], check=True
     )
-    res = subprocess.run(["st-flash", "--reset", "write", str(binary), "0x08000000"])
+    res = subprocess.run(
+    [
+        "STM32_Programmer_CLI",
+        "-c", "port=SWD",
+        "-w", str(binary), "0x08000000",
+        "-v", "-rst",
+    ]
+    )
     if res.returncode != 0:
         sys.exit(res.returncode)
 
