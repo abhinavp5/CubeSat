@@ -20,6 +20,8 @@ private:
   Pin miso_;
   Pin mosi_;
   Pin sclk_;
+  Pin cs_;
+  bool pulse_cs_per_byte_ = false;
   bool _validate_spi_pin();
   static constexpr uint32_t timeoutMS = 25;
 
@@ -31,7 +33,9 @@ public:
 
   // Only validates and claims the pins; touches no hardware, so it is safe to
   // construct before HAL_Init()/SystemClock_Config().
-  SPI(Pin MISO, Pin MOSI, Pin SCLK);
+  // CS is an active-low GPIO. Some slaves, including the Pi BSC, need a
+  // separate CS pulse for every byte rather than one for the whole buffer.
+  SPI(Pin MISO, Pin MOSI, Pin SCLK, Pin CS, bool pulse_cs_per_byte = false);
 
   // Enables clocks, configures the pins and the SPI peripheral as master.
   // Call once after SystemClock_Config().

@@ -9,7 +9,10 @@ SPI_HandleTypeDef *SPI_init(SPI_TypeDef *inst, uint32_t baudrate);
 void HAL_SPI_MspInit_custom(SPI_TypeDef *inst, Pin pin, uint8_t af);
 }
 
-SPI::SPI(Pin MISO, Pin MOSI, Pin SCLK) : miso_{MISO}, mosi_{MOSI}, sclk_{SCLK} {
+SPI::SPI(Pin MISO, Pin MOSI, Pin SCLK, Pin CS, bool pulse_cs_per_byte)
+    : miso_{MISO}, mosi_{MOSI}, sclk_{SCLK}, cs_{CS},
+      pulse_cs_per_byte_{pulse_cs_per_byte} {
+
   if (_validate_spi_pin()) {
     initialized_ = true;
   }
@@ -32,9 +35,19 @@ bool SPI::init(uint32_t baudrate) {
   enable_port_clock(miso_.block);
   enable_port_clock(mosi_.block);
   enable_port_clock(sclk_.block);
+  enable_port_clock(cs_.block);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, miso_, miso_af_);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, mosi_, mosi_af_);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, sclk_, sclk_af_);
+
+  // Set the output latch before changing the pin mode: CS must idle high.
+  HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_SET);
+  GPIO_InitTypeDef cs_cfg{};
+  cs_cfg.Pin = cs_.block_mask;
+  cs_cfg.Mode = GPIO_MODE_OUTPUT_PP;
+  cs_cfg.Pull = GPIO_NOPULL;
+  cs_cfg.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(cs_.block, &cs_cfg);
 
   // The imported MX_SPIx_Init swallows HAL errors, so check the handle state
   hal_ = SPI_init(peripheral_.spi_handle, baudrate);
@@ -50,22 +63,53 @@ bool SPI::write(uint8_t *tx_data, uint16_t data_len) {
   if (!hw_ready_ || tx_data == nullptr || data_len == 0) {
     return false;
   }
-  return HAL_SPI_Transmit(hal_, tx_data, data_len, timeoutMS) == HAL_OK;
+  if (pulse_cs_per_byte_) {
+    for (uint16_t i = 0; i < data_len; ++i) {
+      HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_RESET);
+      const HAL_StatusTypeDef status =
+          HAL_SPI_Transmit(hal_, &tx_data[i], 1, timeoutMS);
+      HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_SET);
+      if (status != HAL_OK) {
+        return false;
+      }
+    }
+    return true;
+  }
+  HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_RESET);
+  const HAL_StatusTypeDef status =
+      HAL_SPI_Transmit(hal_, tx_data, data_len, timeoutMS);
+  HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_SET);
+  return status == HAL_OK;
 }
 
 bool SPI::read(uint8_t *tx_data, uint8_t *rx_data, uint16_t data_len) {
   if (!hw_ready_ || tx_data == nullptr || rx_data == nullptr || data_len == 0) {
     return false;
   }
-  return HAL_SPI_TransmitReceive(hal_, tx_data, rx_data, data_len, timeoutMS) ==
-         HAL_OK;
+  if (pulse_cs_per_byte_) {
+    for (uint16_t i = 0; i < data_len; ++i) {
+      HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_RESET);
+      const HAL_StatusTypeDef status =
+          HAL_SPI_TransmitReceive(hal_, &tx_data[i], &rx_data[i], 1, timeoutMS);
+      HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_SET);
+      if (status != HAL_OK) {
+        return false;
+      }
+    }
+    return true;
+  }
+  HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_RESET);
+  const HAL_StatusTypeDef status =
+      HAL_SPI_TransmitReceive(hal_, tx_data, rx_data, data_len, timeoutMS);
+  HAL_GPIO_WritePin(cs_.block, cs_.block_mask, GPIO_PIN_SET);
+  return status == HAL_OK;
 }
 
 bool SPI::_validate_spi_pin() {
-  // All three pins must be distinct and free
   if (miso_.id == mosi_.id || miso_.id == sclk_.id || mosi_.id == sclk_.id ||
+      cs_.id == miso_.id || cs_.id == mosi_.id || cs_.id == sclk_.id ||
       !pin_is_available(miso_) || !pin_is_available(mosi_) ||
-      !pin_is_available(sclk_)) {
+      !pin_is_available(sclk_) || !pin_is_available(cs_)) {
     return false;
   }
   uint8_t idx = 0;
@@ -83,6 +127,7 @@ bool SPI::_validate_spi_pin() {
       claim_pin(miso_);
       claim_pin(mosi_);
       claim_pin(sclk_);
+      claim_pin(cs_);
       miso_af_ = static_cast<uint8_t>(miso_af);
       mosi_af_ = static_cast<uint8_t>(mosi_af);
       sclk_af_ = static_cast<uint8_t>(sclk_af);
