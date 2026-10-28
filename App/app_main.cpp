@@ -132,6 +132,15 @@ void app_main() {
   static ConsoleTaskConfig console{3, nullptr};
   createConsoleTask(&console);
 
+#elif GIMBAL_TEST_NUMBER == 4
+  // ---- Test 4: sweep motor X between 0 and 180 deg, no serial ----
+  // The LED shows status (blink codes in GimbalTestTasks.cpp). PA5 is the
+  // NUCLEO's LD2; on the PCB use any free pin. To test Y use motorY()/encoderY().
+  static GPIO led{PA5, GPIO::Mode::Output};
+  led.init();
+  static SweepTestTaskConfig sweep{&motorX(), &encoderX(), &led};
+  createSweepTestTask(&sweep);
+
 #else
   // ---- Flight ----
   // static: tasks read these after app_main returns
