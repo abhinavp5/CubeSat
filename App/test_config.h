@@ -13,6 +13,6 @@
 //
 // Serial terminal: the ST-LINK virtual COM port, 115200 baud. Type h + Enter
 // for the commands of the current test.
-#define GIMBAL_TEST_NUMBER 4
+#define GIMBAL_TEST_NUMBER 3
 
 #endif /* TEST_CONFIG_H */

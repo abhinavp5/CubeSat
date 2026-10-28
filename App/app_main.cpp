@@ -20,7 +20,6 @@
 #include "pindef.h"
 #include "test_config.h"
 #include <stdio.h>
-#include "GimbalSweepTest.h"
 
 /*
 Sensors to wire
