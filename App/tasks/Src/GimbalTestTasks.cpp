@@ -310,7 +310,7 @@ void consoleTask(void *argument) {
              fmt(b1, sizeof b1, gimbal::target_rad[axis].load() * kRadToDeg),
              fmt(b2, sizeof b2, st.angle_rad.load() * kRadToDeg));
     } else if (!fast_log && now >= next_status) {
-      next_status = now + pdMS_TO_TICKS(200); // 5 Hz
+      next_status = now + pdMS_TO_TICKS(1000); // 1hz - change to adjust display speed 
       if (cfg.led) {
         cfg.led->toggle(); // "firmware is running" blink
       }
