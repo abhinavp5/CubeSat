@@ -114,6 +114,280 @@ void openLoopTestTask(void *argument) {
   }
 }
 
+
+// ---------------------------------------------------------------- Test 4 --
+// Swings one motor between 0 and 180 degrees forever. No serial and no console:
+// the LED is the only output.
+//   LED solid on        starting up / calibrating (a few seconds)
+//   LED toggles         each time the swing reaches an end
+//   1 blink, pause      init/start failed (pins, clocks, encoder wiring, magnet)
+//   2 blinks, pause     shaft did not move in calibration (power, EN, wiring)
+//   3 blinks, pause     shaft moved the wrong distance (pole pairs != 7, encoder)
+//   fast blinking       encoder reads failing while running (motor disabled)
+// "0 degrees" is wherever the rotor sits once calibration ends; the AS5600 has
+// no absolute zero.
+namespace sweep {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kTwoPi = 6.28318531f;
+constexpr float kRadPerCount = kTwoPi / 4096.0f; // AS5600: 4096 counts/rev
+
+// Calibration
+constexpr float kAlignV = 2.0f;    // same limit as Test 2 (~0.8 A peak)
+constexpr float kRampStepRad = 0.1f; // electrical rad per ramp step
+constexpr TickType_t kRampStepTicks = pdMS_TO_TICKS(15);
+constexpr TickType_t kSettleTicks = pdMS_TO_TICKS(600);
+
+// Control (starting guesses: tune on the bench)
+constexpr float kKp = 2.0f;            // volts per rad of error
+constexpr float kKd = 0.06f;           // volts per rad/s, damping
+constexpr float kMaxDriveV = 2.0f;     // cap on Uq in this test
+constexpr float kSweepRateRadS = 1.0f; // setpoint speed: 180 deg in ~3 s
+constexpr TickType_t kDwellTicks = pdMS_TO_TICKS(1000);
+constexpr TickType_t kReadTimeout = pdMS_TO_TICKS(20);
+constexpr TickType_t kVelWindowTicks =
+    pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5) : 1;
+
+float wrap2Pi(float x) {
+  x = fmodf(x, kTwoPi);
+  return x < 0.0f ? x + kTwoPi : x;
+}
+
+float wrapPi(float x) { return wrap2Pi(x + kPi) - kPi; }
+
+float clampf(float x, float lo, float hi) {
+  return x < lo ? lo : (x > hi ? hi : x);
+}
+
+void ledSet(const SweepTestTaskConfig &c, bool on) {
+  if (c.led) {
+    c.led->write(on);
+  }
+}
+
+// Stops the motor and blinks `blinks` times, forever
+[[noreturn]] void fail(const SweepTestTaskConfig &c, int blinks) {
+  c.motor->disable();
+  for (;;) {
+    for (int i = 0; i < blinks; ++i) {
+      ledSet(c, true);
+      vTaskDelay(pdMS_TO_TICKS(200));
+      ledSet(c, false);
+      vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    vTaskDelay(pdMS_TO_TICKS(1200));
+  }
+}
+
+// The driver keeps one frame until we release it, so after sleeping the first
+// read can be old. Reading twice makes the second one current.
+bool freshSample(Encoder &enc, EncoderSample &s) {
+  return enc.read(s, kReadTimeout) && enc.read(s, kReadTimeout);
+}
+
+// Turns 0..4095 readings into a continuous (multi-turn) angle and a filtered
+// velocity
+struct AngleTracker {
+  bool valid = false;
+  uint16_t prev_raw = 0;
+  int32_t total = 0; // unwrapped counts
+  TickType_t vel_tick = 0;
+  float vel_ang = 0.0f;
+  float vel = 0.0f; // rad/s
+
+  float unwrapped() const { return static_cast<float>(total) * kRadPerCount; }
+  float mech() const { return static_cast<float>(prev_raw) * kRadPerCount; }
+
+  void update(uint16_t raw, TickType_t now) {
+    if (!valid) {
+      prev_raw = raw;
+      total = raw;
+      resync(now);
+      valid = true;
+      return;
+    }
+    // Shortest path between readings, so 4095 -> 1 counts as +2
+    int32_t d = static_cast<int32_t>(raw) - static_cast<int32_t>(prev_raw);
+    if (d > 2048) {
+      d -= 4096;
+    } else if (d < -2048) {
+      d += 4096;
+    }
+    total += d;
+    prev_raw = raw;
+
+    // Velocity over >= 5 ms, then a light low-pass filter
+    const TickType_t dt = now - vel_tick;
+    if (dt >= kVelWindowTicks) {
+      const float ang = unwrapped();
+      const float v = (ang - vel_ang) * static_cast<float>(configTICK_RATE_HZ) /
+                      static_cast<float>(dt);
+      vel += 0.5f * (v - vel);
+      vel_ang = ang;
+      vel_tick = now;
+    }
+  }
+
+  void resync(TickType_t now) {
+    vel = 0.0f;
+    vel_tick = now;
+    vel_ang = unwrapped();
+  }
+};
+
+struct Calib {
+  int dir = 1;          // +1: advancing the field raises the encoder angle
+  float zero_el = 0.0f; // electrical angle offset
+};
+
+// Returns 0 on success, otherwise a blink code for fail()
+int calibrate(Encoder &enc, ServoMotor &motor, Calib &cal) {
+  EncoderSample s{};
+
+  // 1. Hold a field at electrical angle 0: the rotor magnet snaps to it
+  motor.setPhaseVoltage(0.0f, kAlignV, 0.0f);
+  vTaskDelay(kSettleTicks);
+  if (!freshSample(enc, s)) {
+    return 1;
+  }
+  const float mech_a = static_cast<float>(s.angle) * kRadPerCount;
+
+  // 2. Rotate the field forward one electrical turn; see which way and how
+  //    far the shaft follows
+  for (float a = 0.0f; a < kTwoPi; a += kRampStepRad) {
+    motor.setPhaseVoltage(0.0f, kAlignV, a);
+    vTaskDelay(kRampStepTicks);
+  }
+  motor.setPhaseVoltage(0.0f, kAlignV, 0.0f); // 2*pi is the same as 0
+  vTaskDelay(kSettleTicks);
+  if (!freshSample(enc, s)) {
+    return 1;
+  }
+  const float mech_b = static_cast<float>(s.angle) * kRadPerCount;
+
+  const float delta = wrapPi(mech_b - mech_a);
+  const float expected = kTwoPi / static_cast<float>(kPolePairs);
+  if (fabsf(delta) < 0.2f) {
+    return 2; // shaft barely moved
+  }
+  if (fabsf(fabsf(delta) - expected) > 0.35f * expected) {
+    return 3; // one electrical turn should move the shaft 2*pi/pole_pairs
+  }
+
+  cal.dir = delta > 0.0f ? 1 : -1;
+  // The rotor now sits at electrical angle 0, so this mechanical angle is the zero
+  cal.zero_el = wrap2Pi(static_cast<float>(cal.dir * kPolePairs) * mech_b);
+  return 0;
+}
+
+} // namespace sweep
+
+void sweepTestTask(void *argument) {
+  using namespace sweep;
+  const SweepTestTaskConfig &c = *static_cast<SweepTestTaskConfig *>(argument);
+  ServoMotor &motor = *c.motor;
+  Encoder &enc = *c.encoder;
+
+  ledSet(c, true); // solid on = starting up / calibrating
+
+  if (!motor.init() || !enc.init()) {
+    fail(c, 1);
+  }
+  // start() records THIS task as the one to notify, so it must run here
+  if (!enc.start()) {
+    fail(c, 1);
+  }
+  motor.enable();
+
+  Calib cal;
+  if (const int code = calibrate(enc, motor, cal)) {
+    fail(c, code);
+  }
+
+  EncoderSample s{};
+  AngleTracker trk;
+  if (!freshSample(enc, s)) {
+    fail(c, 1);
+  }
+  trk.update(s.angle, xTaskGetTickCount());
+
+  const float home = trk.unwrapped(); // "0 degrees"
+  float goal = home;                  // home, or home + 180 deg
+  float target = home;                // setpoint, ramped toward goal
+  bool far_side = false;
+  bool dwelling = false;
+  bool lost = false;
+  TickType_t dwell_start = 0;
+  TickType_t last_tick = xTaskGetTickCount();
+
+  ledSet(c, false); // off = running
+
+  for (;;) {
+    if (!enc.read(s, kReadTimeout)) {
+      // Stream error or magnet lost: stop driving, restart the encoder
+      motor.disable();
+      if (c.led) {
+        c.led->toggle(); // fast blink while the encoder is down
+      }
+      vTaskDelay(pdMS_TO_TICKS(50));
+      enc.restart();
+      lost = true;
+      continue;
+    }
+    const TickType_t now = xTaskGetTickCount();
+    if (lost) {
+      lost = false;
+      motor.enable();
+      trk.resync(now);
+      last_tick = now;
+    }
+
+    trk.update(s.angle, now);
+
+    // Ramp the setpoint toward the goal at a fixed speed so the motor follows a
+    // smooth path instead of jumping 180 degrees at once
+    const TickType_t dt_ticks = now - last_tick;
+    if (dt_ticks > 0) {
+      const float step = kSweepRateRadS * static_cast<float>(dt_ticks) /
+                         static_cast<float>(configTICK_RATE_HZ);
+      const float remaining = goal - target;
+      if (fabsf(remaining) <= step) {
+        target = goal;
+      } else {
+        target += copysignf(step, remaining);
+      }
+      last_tick = now;
+    }
+
+    // Arrived: wait, then swing to the other end
+    if (target == goal) {
+      if (!dwelling) {
+        dwelling = true;
+        dwell_start = now;
+      } else if (now - dwell_start >= kDwellTicks) {
+        far_side = !far_side;
+        goal = far_side ? home + kPi : home;
+        dwelling = false;
+        if (c.led) {
+          c.led->toggle(); // changes state at every end of the swing
+        }
+      }
+    }
+
+    // PD controller. Positive error = encoder angle must increase.
+    const float err = target - trk.unwrapped();
+    const float torque = kKp * err - kKd * trk.vel;
+
+    // Positive Uq moves the shaft in direction `dir` found during calibration
+    const float uq =
+        clampf(static_cast<float>(cal.dir) * torque, -kMaxDriveV, kMaxDriveV);
+    const float elec = wrap2Pi(static_cast<float>(cal.dir * kPolePairs) *
+                                   trk.mech() -
+                               cal.zero_el);
+    motor.setPhaseVoltage(uq, 0.0f, elec);
+  }
+}
+
 // --------------------------------------------------------------- Console --
 void printHelp(int test) {
   printf("\n=== Gimbal Test %d ===\n", test);
@@ -333,6 +607,14 @@ TaskHandle_t createEncoderTestTask(EncoderTestTaskConfig *config) {
 TaskHandle_t createOpenLoopTestTask(OpenLoopTestTaskConfig *config) {
   TaskHandle_t handle = nullptr;
   xTaskCreate(openLoopTestTask, "Open Loop Test", 512, config,
+              tasks::DEFAULT_PRIORITY + 2, &handle);
+  return handle;
+}
+
+TaskHandle_t createSweepTestTask(SweepTestTaskConfig *config) {
+  TaskHandle_t handle = nullptr;
+  // Same priority as the Test 1/2 tasks, so it runs as soon as a frame arrives
+  xTaskCreate(sweepTestTask, "Sweep Test", 512, config,
               tasks::DEFAULT_PRIORITY + 2, &handle);
   return handle;
 }
