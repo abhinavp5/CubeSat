@@ -1,12 +1,38 @@
 #include "DebugUart.h"
 #include "peripheral_map.h"
 #include "queue.h"
+#include "semphr.h"
 #include "stm32g4xx_hal.h"
+#include "task.h"
+#include <cstdarg>
+#include <cstdio>
+
+extern "C" int __io_putchar(int ch);
 
 namespace {
 constexpr uint32_t BAUD = 115200;
 constexpr UBaseType_t RX_QUEUE_LEN = 64;
 QueueHandle_t rx_queue = nullptr;
+
+// ADDED: one task prints at a time. The C library's printf is not safe when
+// two tasks print at once (e.g. both gimbal axes saying "calibrated"): the
+// text gets mixed and the board can crash.
+SemaphoreHandle_t tx_mutex = nullptr;
+
+bool tx_lock() {
+  if (tx_mutex == nullptr ||
+      xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+    return false; // before the scheduler starts only one thing runs anyway
+  }
+  xSemaphoreTake(tx_mutex, portMAX_DELAY);
+  return true;
+}
+
+void tx_unlock(bool locked) {
+  if (locked) {
+    xSemaphoreGive(tx_mutex);
+  }
+}
 } // namespace
 
 bool debug_uart_init() {
@@ -43,6 +69,7 @@ bool debug_uart_init() {
     }
   }
   LPUART1->CR1 = cr1;
+  tx_mutex = xSemaphoreCreateMutex(); // ADDED
   return true;
 }
 
@@ -78,6 +105,45 @@ extern "C" int __io_putchar(int ch) {
   while (!(LPUART1->ISR & USART_ISR_TXE_TXFNF)) {
   }
   LPUART1->TDR = static_cast<uint8_t>(ch);
+  return ch;
+}
+
+// ADDED: thread-safe printf, puts and putchar. These replace the C library
+// versions, so every existing printf in the project goes through the lock
+// with no other code changes. (The compiler turns some printf calls into
+// puts or putchar, so those are replaced too.)
+extern "C" int printf(const char *format, ...) {
+  char buf[192]; // longest line printed is ~110 characters
+  va_list args;
+  va_start(args, format);
+  const int n = vsnprintf(buf, sizeof buf, format, args);
+  va_end(args);
+  if (n < 0) {
+    return n;
+  }
+  const int len = n < static_cast<int>(sizeof buf) ? n : sizeof buf - 1;
+  const bool locked = tx_lock();
+  for (int i = 0; i < len; ++i) {
+    __io_putchar(buf[i]);
+  }
+  tx_unlock(locked);
+  return n;
+}
+
+extern "C" int puts(const char *s) {
+  const bool locked = tx_lock();
+  while (*s != '\0') {
+    __io_putchar(*s++);
+  }
+  __io_putchar('\n');
+  tx_unlock(locked);
+  return 1;
+}
+
+extern "C" int putchar(int ch) {
+  const bool locked = tx_lock();
+  __io_putchar(ch);
+  tx_unlock(locked);
   return ch;
 }
 

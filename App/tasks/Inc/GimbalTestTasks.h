@@ -8,6 +8,8 @@
 //   Test 1  createEncoderTestTask (one per encoder) + createConsoleTask
 //   Test 2  createOpenLoopTestTask                  + createConsoleTask
 //   Test 3  createGimbalAxisTask (one per axis)     + createConsoleTask
+//   Test 4  createSweepTestTask (no console, no serial: status LED only)
+
 
 #include "Encoder.h"
 #include "FreeRTOS.h"
@@ -31,9 +33,17 @@ struct ConsoleTaskConfig {
   GPIO *led;       // toggled on every status print; may be nullptr
 };
 
+struct SweepTestTaskConfig {
+  ServoMotor *motor;
+  Encoder *encoder;
+  GPIO *led; // status LED (GPIO::init() already called); may be nullptr
+};
+
 // Every config must stay alive forever (make it static).
 TaskHandle_t createEncoderTestTask(EncoderTestTaskConfig *config);
 TaskHandle_t createOpenLoopTestTask(OpenLoopTestTaskConfig *config);
 TaskHandle_t createConsoleTask(ConsoleTaskConfig *config);
+TaskHandle_t createSweepTestTask(SweepTestTaskConfig *config);
+
 
 #endif /* GIMBAL_TEST_TASKS_H */
