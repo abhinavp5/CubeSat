@@ -5,8 +5,9 @@
 #include "queue.h"
 #include <SpiDriver.h>
 #include <cstdint>
+#include <cstddef>
 
-// 37 Bytes
+// 40-byte little-endian wire frame; natural alignment supplies bytes 2-3 and 37.
 struct rx_adcs_packet {
   uint8_t sync;
   uint8_t sequence_number;
@@ -16,6 +17,9 @@ struct rx_adcs_packet {
   uint8_t status;
   uint16_t crc;
 };
+static_assert(sizeof(rx_adcs_packet) == 40, "ADCS frame must be 40 bytes");
+static_assert(offsetof(rx_adcs_packet, timestamp) == 4, "ADCS timestamp offset");
+static_assert(offsetof(rx_adcs_packet, crc) == 38, "ADCS CRC offset");
 
 struct ADCSsample {
   uint32_t timestamp;
@@ -35,7 +39,7 @@ private:
   bool _validate_adcs_frame(const rx_adcs_packet &packet);
 
 public:
-  Adcs(Pin MISO, Pin MOSI, Pin SCLK);
+  Adcs(Pin MISO, Pin MOSI, Pin SCLK, Pin CS);
   uint16_t calculate_crc16_ccitt(const uint8_t *data, size_t length) const;
   bool init(QueueHandle_t &adcs_write_queue);
 

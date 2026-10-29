@@ -104,50 +104,65 @@ void report(const char *what, bool ok) {
 // scheduler is already running. The default task has a higher priority than
 // the tasks created here, so they only start running once this returns.
 void app_main() {
-#if GIMBAL_TEST_NUMBER == 1
-  // ---- Test 1: encoders only ----
-  report("Encoder X init", encoderX().init());
-  report("Encoder Y init", encoderY().init());
-  static GPIO led{PA5, GPIO::Mode::Output}; // NUCLEO user LED (LD2)
-  led.init();
-  static EncoderTestTaskConfig enc_x{"Encoder X", gimbal::kAxisX, &encoderX()};
-  static EncoderTestTaskConfig enc_y{"Encoder Y", gimbal::kAxisY, &encoderY()};
-  createEncoderTestTask(&enc_x);
-  createEncoderTestTask(&enc_y);
-  static ConsoleTaskConfig console{1, &led};
-  createConsoleTask(&console);
+  // Setup for the SPI ADCS task
+  //  Queues
+  // static QueueHandle_t Adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  // // Share instances
+  // static Adcs adcs{PA6, PA7, PA5, PA4};
+  // createAdcsTask(&adcs, &Adcs_queue);
 
-#elif GIMBAL_TEST_NUMBER == 2
+  // // Heartbeat on PE10 (package pin 41). Scope a 5 Hz square wave.
+  GPIO diode_test_pin{PE10, GPIO::Mode::Output};
+  if (!diode_test_pin.init()) {
+    printf("PE10 init FAILED\n");
+  }
+  for (;;) {
+    diode_test_pin.toggle();
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+
+  // #if GIMBAL_TEST_NUMBER == 1
+  //   // ---- Test 1: encoders only ----
+  //   report("Encoder X init", encoderX().init());
+  //   report("Encoder Y init", encoderY().init());
+  //   static GPIO led{PA5, GPIO::Mode::Output}; // NUCLEO user LED (LD2)
+  //   led.init();
+  //   static EncoderTestTaskConfig enc_x{"Encoder X", gimbal::kAxisX,
+  //   &encoderX()}; static EncoderTestTaskConfig enc_y{"Encoder Y",
+  //   gimbal::kAxisY, &encoderY()}; createEncoderTestTask(&enc_x);
+  //   createEncoderTestTask(&enc_y);
+  //   static ConsoleTaskConfig console{1, &led};
+  //   createConsoleTask(&console);
+
+  // #elif GIMBAL_TEST_NUMBER == 2
   // ---- Test 2: open loop, no encoders ----
-  report("Motor X init", motorX().init());
-  report("Motor Y init", motorY().init());
-  static OpenLoopTestTaskConfig open_loop{&motorX(), &motorY()};
-  createOpenLoopTestTask(&open_loop);
-  static ConsoleTaskConfig console{2, nullptr};
-  createConsoleTask(&console);
+  //   report("Motor X init", motorX().init());
+  //   report("Motor Y init", motorY().init());
+  //   static OpenLoopTestTaskConfig open_loop{&motorX(), &motorY()};
+  //   createOpenLoopTestTask(&open_loop);
+  //   static ConsoleTaskConfig console{2, nullptr};
+  //   createConsoleTask(&console);
 
-#elif GIMBAL_TEST_NUMBER == 3
-  // ---- Test 3: closed loop, targets typed over serial ----
-  startGimbalAxes(GimbalAxis::Mode::Correct);
-  static ConsoleTaskConfig console{3, nullptr};
-  createConsoleTask(&console);
+  // #elif GIMBAL_TEST_NUMBER == 3
+  //   // ---- Test 3: closed loop, targets typed over serial ----
+  //   startGimbalAxes(GimbalAxis::Mode::Correct);
+  //   static ConsoleTaskConfig console{3, nullptr};
+  //   createConsoleTask(&console);
 
-#else
-  // ---- Flight ----
-  // static: tasks read these after app_main returns
-  static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  static Adcs adcs{PA6, PA7, PA5};
+  // #else
+  //   // ---- Flight ----
+  //   // static: tasks read these after app_main returns
+  //   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  //   static Adcs adcs{PA6, PA7, PA5};
 
-  startGimbalAxes(GimbalAxis::Mode::Correct);
-  createCanTask();
-  createWriteToFlashTask();
-  createAdcsTask(&adcs, &adcs_queue);
-  createMotorControllerTask(&adcs, &adcs_queue);
-  createReadFromCameraTask();
-#endif
+  //   startGimbalAxes(GimbalAxis::Mode::Correct);
+  //   createCanTask();
+  //   createWriteToFlashTask();
+  //   createAdcsTask(&adcs, &adcs_queue);
+  //   createMotorControllerTask(&adcs, &adcs_queue);
+  //   createReadFromCameraTask();
+  // #endif
 }
-
-
 
 /*
 #include "app_main.h"
