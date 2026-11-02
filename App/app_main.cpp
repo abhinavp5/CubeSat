@@ -104,50 +104,33 @@ void report(const char *what, bool ok) {
 // scheduler is already running. The default task has a higher priority than
 // the tasks created here, so they only start running once this returns.
 void app_main() {
-  // Setup for the SPI ADCS task
-  //  Queues
-  // static QueueHandle_t Adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  // // Share instances
-  // static Adcs adcs{PA6, PA7, PA5, PA4};
-  // createAdcsTask(&adcs, &Adcs_queue);
+#if GIMBAL_TEST_NUMBER == 1
+  // ---- Test 1: encoders only ----
+  report("Encoder X init", encoderX().init());
+  report("Encoder Y init", encoderY().init());
+  static GPIO led{PA5, GPIO::Mode::Output}; // NUCLEO user LED (LD2)
+  led.init();
+  static EncoderTestTaskConfig enc_x{"Encoder X", gimbal::kAxisX, &encoderX()};
+  static EncoderTestTaskConfig enc_y{"Encoder Y", gimbal::kAxisY, &encoderY()};
+  createEncoderTestTask(&enc_x);
+  createEncoderTestTask(&enc_y);
+  static ConsoleTaskConfig console{1, &led};
+  createConsoleTask(&console);
 
-  // // Heartbeat on PE10 (package pin 41). Scope a 5 Hz square wave.
-  GPIO diode_test_pin{PE10, GPIO::Mode::Output};
-  if (!diode_test_pin.init()) {
-    printf("PE10 init FAILED\n");
-  }
-  for (;;) {
-    diode_test_pin.toggle();
-    vTaskDelay(pdMS_TO_TICKS(100));
-  }
-
-  // #if GIMBAL_TEST_NUMBER == 1
-  //   // ---- Test 1: encoders only ----
-  //   report("Encoder X init", encoderX().init());
-  //   report("Encoder Y init", encoderY().init());
-  //   static GPIO led{PA5, GPIO::Mode::Output}; // NUCLEO user LED (LD2)
-  //   led.init();
-  //   static EncoderTestTaskConfig enc_x{"Encoder X", gimbal::kAxisX,
-  //   &encoderX()}; static EncoderTestTaskConfig enc_y{"Encoder Y",
-  //   gimbal::kAxisY, &encoderY()}; createEncoderTestTask(&enc_x);
-  //   createEncoderTestTask(&enc_y);
-  //   static ConsoleTaskConfig console{1, &led};
-  //   createConsoleTask(&console);
-
-  // #elif GIMBAL_TEST_NUMBER == 2
+#elif GIMBAL_TEST_NUMBER == 2
   // ---- Test 2: open loop, no encoders ----
-  //   report("Motor X init", motorX().init());
-  //   report("Motor Y init", motorY().init());
-  //   static OpenLoopTestTaskConfig open_loop{&motorX(), &motorY()};
-  //   createOpenLoopTestTask(&open_loop);
-  //   static ConsoleTaskConfig console{2, nullptr};
-  //   createConsoleTask(&console);
+  report("Motor X init", motorX().init());
+  report("Motor Y init", motorY().init());
+  static OpenLoopTestTaskConfig open_loop{&motorX(), &motorY()};
+  createOpenLoopTestTask(&open_loop);
+  static ConsoleTaskConfig console{2, nullptr};
+  createConsoleTask(&console);
 
-  // #elif GIMBAL_TEST_NUMBER == 3
-  //   // ---- Test 3: closed loop, targets typed over serial ----
-  //   startGimbalAxes(GimbalAxis::Mode::Correct);
-  //   static ConsoleTaskConfig console{3, nullptr};
-  //   createConsoleTask(&console);
+#elif GIMBAL_TEST_NUMBER == 3
+  // ---- Test 3: closed loop, targets typed over serial ----
+  startGimbalAxes(GimbalAxis::Mode::Correct);
+  static ConsoleTaskConfig console{3, nullptr};
+  createConsoleTask(&console);
 
 #elif GIMBAL_TEST_NUMBER == 4
   // ---- Test 4: sweep motor X between 0 and 180 deg, no serial ----
@@ -159,11 +142,104 @@ void app_main() {
   static SweepTestTaskConfig sweep{&motorX(), &encoderX(), &led};
   createSweepTestTask(&sweep);
 
+#elif GIMBAL_TEST_NUMBER == 5
+  // ---- Test 5: ADCS SPI only. Polls the F446 bridge every 10 ms ----
+  // A2/D13/D12/D11 = PA4 CS, PA5 SCK, PA6 MISO, PA7 MOSI. No LD2: PA5 is SCK.
+  static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  static Adcs adcs{PA6, PA7, PA5, PA4};
+  createAdcsTask(&adcs, &adcs_queue);
+  // ponytail: prints from the default task; floats as x1000 ints because
+  // nano.specs has no %f.
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    ADCSsample s;
+    if (!adcs.latest(s)) {
+      const uint8_t *raw = reinterpret_cast<const uint8_t *>(&adcs.last_raw);
+      printf(
+          "ADCS no valid frame  ok %lu  bad %lu (stale %lu, spi fail %lu)  raw",
+          static_cast<unsigned long>(adcs.ok),
+          static_cast<unsigned long>(adcs.bad),
+          static_cast<unsigned long>(adcs.stale),
+          static_cast<unsigned long>(adcs.spi_fail));
+      for (size_t i = 0; i < sizeof adcs.last_raw; ++i) {
+        printf(" %02X", raw[i]);
+      }
+      printf("\n");
+      continue;
+    }
+    printf(
+        "ADCS t %lu ms  q %d %d %d %d  gyro %d %d %d (x1000)  ok %lu  bad %lu "
+        "(stale %lu)\n",
+        static_cast<unsigned long>(s.timestamp),
+        static_cast<int>(s.quaternion[0] * 1000),
+        static_cast<int>(s.quaternion[1] * 1000),
+        static_cast<int>(s.quaternion[2] * 1000),
+        static_cast<int>(s.quaternion[3] * 1000),
+        static_cast<int>(s.gyro[0] * 1000), static_cast<int>(s.gyro[1] * 1000),
+        static_cast<int>(s.gyro[2] * 1000), static_cast<unsigned long>(adcs.ok),
+        static_cast<unsigned long>(adcs.bad),
+        static_cast<unsigned long>(adcs.stale));
+  }
+
+#elif GIMBAL_TEST_NUMBER == 6
+  // ---- Test 6: cube reaction, open loop, no encoders ----
+  // ADCS attitude -> MotorControllerTask -> gimbal::target_rad (-roll, -pitch)
+  // -> each motor's field. The rotor follows the field like a stepper.
+  static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  static Adcs adcs{PA6, PA7, PA5, PA4};
+  createAdcsTask(&adcs, &adcs_queue);
+  createMotorControllerTask(&adcs, &adcs_queue);
+
+  ServoMotor *motors[gimbal::kAxisCount] = {&motorX(), &motorY()};
+  bool up[gimbal::kAxisCount];
+  report("Motor X init", up[0] = motors[0]->init());
+  report("Motor Y init", up[1] = motors[1]->init());
+  for (int i = 0; i < gimbal::kAxisCount; ++i) {
+    if (up[i]) {
+      motors[i]->enable();
+    }
+  }
+
+  // Use Test 3's GimbalAxis path once both encoders answer.
+  constexpr int kPolePairs = 7;       // 2804 motor
+  constexpr float kVolts = 1.0f;      // same as Test 2 (~0.4 A peak)
+  constexpr float kLimitRad = 0.785f; // +/-45 deg mechanical
+  constexpr float kStepRad = 0.02f;   // field slew per 1 ms tick (20 rad/s el)
+  constexpr float kRadToDeg = 57.2958f;
+  float field[gimbal::kAxisCount] = {0.0f, 0.0f}; // electrical, unwrapped
+  for (uint32_t n = 0;; ++n) {
+    vTaskDelay(1);
+    for (int i = 0; i < gimbal::kAxisCount; ++i) {
+      if (!up[i]) {
+        continue;
+      }
+      // X follows -roll (target_rad[0]), Y follows -pitch (target_rad[1]).
+      float target = gimbal::target_rad[i].load();
+      target = target > kLimitRad ? kLimitRad
+                                  : (target < -kLimitRad ? -kLimitRad : target);
+      float step = target * kPolePairs - field[i];
+      step = step > kStepRad ? kStepRad : (step < -kStepRad ? -kStepRad : step);
+      field[i] += step;
+      motors[i]->setPhaseVoltage(0.0f, kVolts, field[i]);
+    }
+    if (n % 1000 == 0) {
+      printf("target X %d Y %d deg  field X %d Y %d deg mech  ok %lu  bad %lu "
+             "(stale %lu)\n",
+             static_cast<int>(gimbal::target_rad[0].load() * kRadToDeg),
+             static_cast<int>(gimbal::target_rad[1].load() * kRadToDeg),
+             static_cast<int>(field[0] / kPolePairs * kRadToDeg),
+             static_cast<int>(field[1] / kPolePairs * kRadToDeg),
+             static_cast<unsigned long>(adcs.ok),
+             static_cast<unsigned long>(adcs.bad),
+             static_cast<unsigned long>(adcs.stale));
+    }
+  }
+
 #else
   // ---- Flight ----
   // static: tasks read these after app_main returns
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  static Adcs adcs{PA6, PA7, PA5};
+  static Adcs adcs{PA6, PA7, PA5, PA4};
 
   //   startGimbalAxes(GimbalAxis::Mode::Correct);
   //   createCanTask();
@@ -171,68 +247,5 @@ void app_main() {
   //   createAdcsTask(&adcs, &adcs_queue);
   //   createMotorControllerTask(&adcs, &adcs_queue);
   //   createReadFromCameraTask();
-  // #endif
+#endif
 }
-
-/*
-#include "app_main.h"
-
-#include "AdcsTask.h"
-#include "CanTask.h"
-#include "DownlinkTask.h"
-#include "HousekeepingTask.h"
-#include "ModeManagerTask.h"
-#include "MotorControllerTask.h"
-#include "ReadFromCameraTask.h"
-#include "SpaceCanControllerTask.h"
-#include "WriteToFlashTask.h"
-#include "adcs.h"
-#include "pindef.h"
-
-
-Sensors to wire
-- ADCS --> current attitude x: y: z: w/ CAN from ADCS board
-
-
-FROM ADCS
-heading vectors as quaternions –– testament from the ADCS group
-
-- calibrated imu on the plate tells us the current position so that we can also
-what what true gravity south is
-
-- also camera --> seralizer on 2nd pcb --> flex wire --> main pcb deserialize
--->
-- encoder tells
-- based on adcs data and current imu data --> tells motor driver how to move to
-stablize,
-
-1. x and y motor controls and controller positions
-    -
-2. Camera controller
-    - might be on the CM4
-3. SPI NOR flash
-    - SPI interface
-4. Motor Drivers
-5. CAN Communication
-6. external crystal
-7. cm4 –
-
-
-
-// Called once from StartDefaultTask (Core/Src/app_freertos.c) after the
-// scheduler is already running, so tasks created here start immediately.
-void app_main() {
-
-  //  Queues
-  QueueHandle_t Adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  // Share instances
-  static Adcs adcs{PA6, PA7, PA5};
-
-  createCanTask();
-  createWriteToFlashTask();
-  createAdcsTask(&adcs, &Adcs_queue);
-  createMotorControllerTask(&adcs, &Adcs_queue);
-  createReadFromCameraTask();
-}
-
-*/

@@ -44,6 +44,11 @@ public:
   bool init(QueueHandle_t &adcs_write_queue);
 
   bool poll();
+  uint32_t ok = 0;  // frames that passed sync, stale and CRC checks
+  uint32_t bad = 0;   // SPI failures and rejected frames
+  uint32_t stale = 0; // of bad: well-formed but the bridge flagged it stale
+  uint32_t spi_fail = 0;      // of bad: SPI::read returned false
+  rx_adcs_packet last_raw{};  // last bytes clocked in, valid or not
 
   bool latest(ADCSsample &out, TickType_t wait = 0) const {
     return xQueuePeek(sample_queue_, &out, wait) == pdTRUE;

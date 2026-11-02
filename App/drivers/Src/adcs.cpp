@@ -50,10 +50,17 @@ bool Adcs::poll() {
   }
   if (!spi_.read(tx, reinterpret_cast<uint8_t *>(&pkt),
                  sizeof(rx_adcs_packet))) {
+    ++bad;
+    ++spi_fail;
     xQueueReset(sample_queue_);
     return false;
   }
+  last_raw = pkt;
   if (!_validate_adcs_frame(pkt)) {
+    ++bad;
+    if (pkt.sync == 0xA5 && (pkt.status & 0x01u) != 0) {
+      ++stale;
+    }
     xQueueReset(sample_queue_);
     return false; // TODO: add some more detailed error handling
   }
@@ -68,5 +75,6 @@ bool Adcs::poll() {
   latest_sample_.gyro[2] = pkt.gyro[2];
 
   xQueueOverwrite(sample_queue_, &latest_sample_);
+  ++ok;
   return true;
 }
