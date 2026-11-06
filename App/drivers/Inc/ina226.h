@@ -25,7 +25,7 @@ inline bool ina226_calibrate(float shunt_ohms, float max_current_a,
   }
   double cal_f = 0.00512 * 32768.0 / v_fs; // Eq. 2, then Eq. 1
   if (cal_f > 65535.0) {
-    cal_f = 65535.0; // ponytail: coarser than 1 count at Imax; raise R or lower Imax for full resolution
+    cal_f = 65535.0;
   }
   cal = static_cast<uint16_t>(cal_f + 0.5);
   if (cal == 0) {

@@ -11,9 +11,10 @@ constexpr uint8_t kCurrent = 0x04;
 constexpr uint8_t kCal = 0x05;
 constexpr uint8_t kMfg = 0xFE;
 constexpr uint8_t kDie = 0xFF;
-constexpr uint16_t kConfigRun = 0x4127; // 1 average, 1.1 ms, shunt and bus continuous
+constexpr uint16_t kConfigRun =
+    0x4127; // 1 average, 1.1 ms, shunt and bus continuous
 constexpr uint16_t kMfgTi = 0x5449;
-constexpr uint32_t kI2cBaud = 400000;
+constexpr uint32_t kI2cBaud = 100000;
 } // namespace
 
 Ina226::Ina226(Pin sda, Pin scl, uint8_t addr) : bus_{sda, scl}, addr_{addr} {}
@@ -26,7 +27,8 @@ bool Ina226::write_reg(uint8_t reg, uint16_t value) {
 
 bool Ina226::read_reg(uint8_t reg, uint16_t &value) {
   uint8_t buf[2];
-  // Pointer sticks across a STOP, so a separate write then read is a valid read.
+  // Pointer sticks across a STOP, so a separate write then read is a valid
+  // read.
   if (!bus_.write(addr_, &reg, 1) || !bus_.read(addr_, buf, 2)) {
     return false;
   }
@@ -46,7 +48,8 @@ bool Ina226::init(float shunt_ohms, float max_current_a) {
   uint16_t cal = 0;
   float lsb = 0.f;
   if (!ina226_calibrate(shunt_ohms, max_current_a, cal, lsb)) {
-    printf("INA226: bad shunt or max current (drop at Imax must be within 81.92 mV)\n");
+    printf("INA226: bad shunt or max current (drop at Imax must be within "
+           "81.92 mV)\n");
     return false;
   }
   if (!bus_.init(kI2cBaud)) {
