@@ -1,8 +1,8 @@
 #ifndef GIMBAL_AXIS_H
 #define GIMBAL_AXIS_H
 
-#include "Encoder.h" // reads shaft angle (Test 1)
-#include "ServoMotor.h" // points the magnetic field (Test 2)
+#include "Encoder.h" // reads shaft angle (Test 2)
+#include "ServoMotor.h" // points the magnetic field (Test 3)
 #include <stdint.h>
 
 // One gimbal axis: a ServoMotor plus the Encoder on the same shaft.

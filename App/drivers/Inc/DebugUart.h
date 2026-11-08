@@ -9,6 +9,9 @@
 //
 // Also receives on PA3 (LPUART1 RX, the same virtual COM port) so a serial
 // terminal can send commands. If PA3 is taken, receiving is just disabled.
+//
+// With TEST_MODE == PCB (test_config.h), both directions use the PCB's own
+// USB port instead (UsbSerial.h) and LPUART1, PA2 and PA3 are left alone.
 bool debug_uart_init();
 
 // Get one received character. Waits up to `timeout` ticks; false if none.

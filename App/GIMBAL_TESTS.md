@@ -1,23 +1,31 @@
 # Gimbal tests
 
-One firmware image runs one test. Set `GIMBAL_TEST_NUMBER` in `App/test_config.h`, rebuild, and flash. The current value is **6**.
+One firmware image runs one test. Set `GIMBAL_TEST_NUMBER` at the top of `App/app_main.cpp` (the list of numbers is in `App/test_config.h`), rebuild, and flash. The current value is **7**.
 
-Serial is the ST-LINK virtual COM port at **115200 baud**. On tests 1–3, type `h` then Enter for that test's commands.
+Serial is the ST-LINK virtual COM port at **115200 baud**. On tests 2–4, type `h` then Enter for that test's commands.
 
-`app_main()` in `App/app_main.cpp` is the switch. It runs once from `StartDefaultTask` after the FreeRTOS scheduler is already running. The default task has a higher priority than the tasks it creates, so those tasks start only after `app_main()` returns. Tests 5 and 6 never return: they sit in a `for (;;)` loop in the default task.
+### Debug output: NUCLEO vs PCB
+
+`TEST_MODE` in `App/test_config.h` picks where `printf` and the console go. Every test uses the same path (`DebugUart.cpp`), so no test needs changes.
+
+- `NUCLEO`: LPUART1 on PA2/PA3, out through the ST-LINK virtual COM port at 115200 baud.
+- `PCB`: the board's own USB connector (USB CDC via TinyUSB, `UsbSerial.cpp`). It shows up as `/dev/tty.usbmodem*`; the baud setting doesn't matter, and `python3 monitor.py` finds it. `app_main` waits up to 5 s for a terminal to open the port so the init lines aren't lost. Output while no terminal is open is dropped; open one later and type `h` to reprint help.
+
+`app_main()` in `App/app_main.cpp` is the switch. It runs once from `StartDefaultTask` after the FreeRTOS scheduler is already running. The default task has a higher priority than the tasks it creates, so those tasks start only after `app_main()` returns. Tests 1, 6, 7, and 9 never return: they sit in a `for (;;)` loop in the default task.
 
 ## Hardware the tests share
 
-Pins are the NUCLEO-G474RE test plan in `app_main.cpp`.
+Pins live in `App/board_pins.h`; `TEST_MODE` in `App/test_config.h` picks the NUCLEO or PCB set.
 
-| | Pins | Notes |
-| --- | --- | --- |
-| Motor X | IN1/IN2/IN3 = PC0 / PC1 / PC2 (TIM1 CH1–3) | EN tied to 3V3, so the enable pin is `NC` |
-| Motor Y | IN1/IN2/IN3 = PA0 / PA1 / PB10 (TIM2 CH1–3) | PB10, not PA2. PA2 is the debug UART |
-| Encoder X | SDA/SCL = PC9 / PC8 (I2C3) | AS5600 |
-| Encoder Y | SDA/SCL = PC7 / PC6 (I2C4) | AS5600 |
-| ADCS SPI | CS PA4, SCK PA5, MISO PA6, MOSI PA7 | Tests 5 and 6. PA5 is also LD2, so those tests have no user LED |
-| User LED | PA5 | Tests 1 and 4 only |
+| | NUCLEO (`TEST_MODE NUCLEO`) | PCB (`TEST_MODE PCB`) | Notes |
+| --- | --- | --- | --- |
+| Motor X (J3) | PC0 / PC1 / PC2 (TIM1 CH1–3), EN `NC` | PC0 / PC1 / PC2 (TIM1 CH1–3), EN `NC` for now | PCB EN is net `MD1 EN`; MCU pin still to be confirmed |
+| Motor Y (J5) | PA0 / PA1 / PB10 (TIM2 CH1–3), EN `NC` | PA0 / PA1 / PA2 (TIM2 CH1–3), EN `NC` for now | NUCLEO uses PB10 because PA2 is the ST-LINK UART. PCB EN is net `MD2 EN` |
+| Encoder X (J6) | SDA/SCL = PC9 / PC8 (I2C3) | SDA/SCL = PB7 / PA15 (I2C1) | AS5600 |
+| Encoder Y (J7) | SDA/SCL = PC7 / PC6 (I2C4) | SDA/SCL = PA8 / PC4 (I2C2) | AS5600 |
+| INA226 (U1, motor 1) | SDA/SCL = PC9 / PC8 (I2C3) | SDA/SCL = PC9 / PC8 (I2C3), alert PD8 | Address 0x40, 0.02 ohm shunt. On the NUCLEO it shares I2C3 with encoder X |
+| ADCS SPI | CS PA4, SCK PA5, MISO PA6, MOSI PA7 | same (not mapped for the PCB yet) | Tests 6 and 7. On the PCB, PA6/PA7 are QuadSPI flash |
+| Status LED | PA5 (LD2) | PE10 (D1) | Tests 1, 2, and 5 |
 
 Both motors are 2804s: **7 pole pairs**. One electrical revolution of the magnetic field is `360/7 ≈ 51.4` degrees of shaft motion.
 
@@ -32,7 +40,7 @@ Shared numbers between tasks live in `gimbal::` (`App/tasks/Inc/GimbalShared.h`)
 
 ## Test 0 — flight
 
-`GIMBAL_TEST_NUMBER` is anything other than 1–6 (`#else` in `app_main`).
+`GIMBAL_TEST_NUMBER` is anything other than 1–7 or 9 (`#else` in `app_main`).
 
 What the code does today: it creates a length-1 ADCS queue and an `Adcs` on PA6/PA7/PA5/PA4, then returns. Every task that would use them is commented out:
 
@@ -57,9 +65,15 @@ The camera is meant to counter-rotate, so the stored targets are the negatives.
 
 ---
 
-## Test 1 — encoders only
+## Test 1 — LED blink
 
-`app_main` calls `encoderX().init()` and `encoderY().init()`, inits LD2 on PA5, then starts two `encoderTestTask`s and one console (`test_number = 1`). Motors are not touched.
+`app_main` inits LD2 on PA5 and toggles it every 500 ms from the default task, forever. No serial, no motors, no sensors. If it blinks at 1 Hz, the firmware flashed, the clocks are right, and the FreeRTOS tick is running.
+
+---
+
+## Test 2 — encoders only
+
+`app_main` calls `encoderX().init()` and `encoderY().init()`, inits LD2 on PA5, then starts two `encoderTestTask`s and one console (`test_number = 2`). Motors are not touched.
 
 Each encoder task (`encoderTestTask` in `GimbalTestTasks.cpp`):
 
@@ -79,9 +93,9 @@ Magnet flags come from the AS5600 STATUS register: bit 0x20 present, 0x10 too we
 
 ---
 
-## Test 2 — open loop
+## Test 3 — open loop
 
-`app_main` inits both motors, starts `openLoopTestTask`, and starts the console with `test_number = 2`. Encoders are not used.
+`app_main` inits both motors, starts `openLoopTestTask`, and starts the console with `test_number = 3`. Encoders are not used.
 
 `openLoopTestTask` enables both motors, then loops at about 1 kHz (`vTaskDelay(1)`):
 
@@ -105,9 +119,9 @@ Status line: current velocity in rad/s and rev/s, and the voltage.
 
 ---
 
-## Test 3 — closed loop
+## Test 4 — closed loop
 
-`app_main` calls `startGimbalAxes(GimbalAxis::Mode::Correct)` and the console with `test_number = 3`.
+`app_main` calls `startGimbalAxes(GimbalAxis::Mode::Correct)` and the console with `test_number = 4`.
 
 `startGimbalAxes`:
 
@@ -138,7 +152,7 @@ How the axis actually moves is [GimbalAxisTask](#gimbalaxistaskcpp) plus `Gimbal
 
 ---
 
-## Test 4 — sweep
+## Test 5 — sweep
 
 `app_main` inits LD2 and starts one `sweepTestTask` on motor X and encoder X. There is no console and no serial. To sweep Y, the config in `app_main` has to be changed to `motorY()` / `encoderY()`.
 
@@ -172,7 +186,7 @@ An `AngleTracker` unwraps the 0–4095 count into a continuous angle (a step fro
 
 The setpoint starts at the home angle and ramps toward home or home+π at 1 rad/s (180 degrees in about 3 seconds), dwells 1 second, then flips. The LED toggles at each end.
 
-The drive is a PD law, not the stepper used by tests 2, 3, and 6:
+The drive is a PD law, not the stepper used by tests 3, 4, and 7:
 
 ```
 err    = target - unwrapped angle
@@ -186,7 +200,7 @@ setPhaseVoltage(uq, 0, elec)
 
 ---
 
-## Test 5 — ADCS SPI only
+## Test 6 — ADCS SPI only
 
 `app_main` creates a length-1 queue, an `Adcs` on PA6/PA7/PA5/PA4, and `createAdcsTask`. No motors, no encoders, no LED (PA5 is SCK).
 
@@ -199,13 +213,13 @@ setPhaseVoltage(uq, 0, elec)
 
 ---
 
-## Test 6 — cube reaction, open loop
+## Test 7 — cube reaction, open loop
 
 This is the build selected right now.
 
 `app_main`:
 
-1. Same ADCS queue, `Adcs`, and `createAdcsTask` as test 5.
+1. Same ADCS queue, `Adcs`, and `createAdcsTask` as test 6.
 2. `createMotorControllerTask` — the same task as flight. It waits for a sample, computes roll and pitch, and stores `-roll` in `target_rad[0]` and `-pitch` in `target_rad[1]`. It still does not drive motors.
 3. Inits and enables both motors. A motor whose `init()` failed is skipped for the rest of the loop.
 4. Never returns. The default task is the motor loop, at about 1 kHz (`vTaskDelay(1)`).
@@ -217,15 +231,27 @@ Per axis, each tick:
 3. Slews an unwrapped electrical field angle toward `target * 7` by at most 0.02 rad per tick (20 electrical rad/s).
 4. `setPhaseVoltage(0, 1.0 V, field)`.
 
-There is no encoder, so a fast cube or a stalled rotor slips and the code does not notice. The comment in `app_main` says to switch to test 3's `GimbalAxis` path once both encoders answer.
+There is no encoder, so a fast cube or a stalled rotor slips and the code does not notice. The comment in `app_main` says to switch to test 4's `GimbalAxis` path once both encoders answer.
 
 Once a second (`n % 1000 == 0`) it prints target X/Y in degrees, field X/Y converted back to mechanical degrees (`field / 7`), and the ADCS ok/bad/stale counters.
 
 ---
 
+## Test 8 — cube reaction, closed loop
+
+Reserved. Not written yet, so this number currently builds the flight `#else`.
+
+---
+
+## Test 9 — INA226 power monitor
+
+`app_main` inits an `Ina226` on I2C3 (PC9/PC8, address 0x40) with a 0.02 ohm shunt and a 4 A max (81.92 mV full scale caps it at 4.096 A), then prints once a second from the default task: `bus <mV>  shunt <uV>  current <mA>  power <mW>`. A failed init or read prints `INA226 read failed`. With no load, current should sit near 0 mA; check a known load against a multimeter (current = shunt voltage / 0.02).
+
+---
+
 ## GimbalAxisTask.cpp
 
-Used by test 3 and by flight (`startGimbalAxes`). Tests 1, 2, 4, 5, and 6 do not call it.
+Used by test 4 and by flight (`startGimbalAxes`). The other tests do not call it.
 
 `createGimbalAxisTask` starts `gimbalAxisTask` with a 768-word stack (it calls `printf`) at `DEFAULT_PRIORITY + 2`, one above the console (`+1`), so a control tick is not stuck behind a status print. The `GimbalAxisTaskConfig` pointer is the task argument and must outlive the task; `startGimbalAxes` keeps both configs `static`.
 
@@ -264,7 +290,7 @@ Each pass, in order:
 
 Angles inside `GimbalAxis` are mechanical radians relative to `setZero`. The default limit is ±π; `setTarget` clamps to that and clears the learned trim if the target moved more than about 1 degree.
 
-Three modes. Test 3 starts in Correct. Flight is written to start in Correct.
+Three modes. Test 4 starts in Correct. Flight is written to start in Correct.
 
 **OpenLoop.** The encoder is ignored after startup (a lost magnet does not limp the motor). The field angle `f_cmd_` slews toward the target at 2 rad/s mechanical. `error` stays 0 and slips are not counted. Drive voltage is 1.2 V while the goal is still farther than one step, otherwise 0.8 V.
 
@@ -274,4 +300,4 @@ Three modes. Test 3 starts in Correct. Flight is written to start in Correct.
 
 - Whole-step slips: if the error is about an integer number of electrical turns (`2π/7` rad mechanical), `f_cmd_` is shifted by that many electrical turns. That does not move the physical field; it fixes the bookkeeping so later steps start from where the rotor actually is.
 - Load limit: the field is not allowed to lead the rotor by more than 1.2 electrical radians. If it would, `f_cmd_` is pulled back.
-- Settled trim: once the slew has arrived, a miss larger than ~0.3 deg nudges `trim_` by `0.002 * miss`, clamped to ±0.05 rad (~3 deg). The trim is added to the target only in Correct mode, so switching to Monitor or OpenLoop in test 3 does not keep using it. A new target (more than ~1 deg away) zeroes the trim.
+- Settled trim: once the slew has arrived, a miss larger than ~0.3 deg nudges `trim_` by `0.002 * miss`, clamped to ±0.05 rad (~3 deg). The trim is added to the target only in Correct mode, so switching to Monitor or OpenLoop in test 4 does not keep using it. A new target (more than ~1 deg away) zeroes the trim.

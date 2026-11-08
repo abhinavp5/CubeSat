@@ -5,7 +5,7 @@
 // while another reads without locks.
 //
 //   target_rad  written by MotorControllerTask (flight) or the serial console
-//               (Test 3); read by the gimbal axis tasks
+//               (Test 4); read by the gimbal axis tasks
 //   status      written by the axis/encoder tasks; read by the console to
 //               print
 

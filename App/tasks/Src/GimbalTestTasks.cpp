@@ -14,10 +14,11 @@ namespace {
 constexpr float kRadToDeg = 57.2957795f;
 constexpr float kDegToRad = 0.0174532925f;
 
-// Test 2 commands, set by the console, used by the open-loop task
-std::atomic<float> ol_velocity{0.0f}; // mechanical rad/s
+// Test 3 commands, set by the console, used by the open-loop task
+std::atomic<float> ol_velocity{
+    6.28318531f};                     // mechanical rad/s, 1 rev/s until `v`/`s`
 std::atomic<float> ol_volts{1.0f};    // ~0.4 A peak on the 2804
-constexpr float kMaxTestVolts = 2.0f; // Test 2 limit for `u` (~0.8 A peak)
+constexpr float kMaxTestVolts = 2.0f; // Test 3 limit for `u` (~0.8 A peak)
 constexpr int kPolePairs = 7;         // 2804 motor
 
 // Spin the field of one motor at `velocity` (MECHANICAL rad/s). `angle` is
@@ -59,7 +60,7 @@ const char *modeName(uint8_t m) {
   }
 }
 
-// ---------------------------------------------------------------- Test 1 --
+// ---------------------------------------------------------------- Test 2 --
 void encoderTestTask(void *argument) {
   const EncoderTestTaskConfig &cfg =
       *static_cast<EncoderTestTaskConfig *>(argument);
@@ -85,7 +86,7 @@ void encoderTestTask(void *argument) {
   }
 }
 
-// ---------------------------------------------------------------- Test 2 --
+// ---------------------------------------------------------------- Test 3 --
 void openLoopTestTask(void *argument) {
   const OpenLoopTestTaskConfig &cfg =
       *static_cast<OpenLoopTestTaskConfig *>(argument);
@@ -114,16 +115,16 @@ void openLoopTestTask(void *argument) {
   }
 }
 
-
-// ---------------------------------------------------------------- Test 4 --
+// ---------------------------------------------------------------- Test 5 --
 // Swings one motor between 0 and 180 degrees forever. No serial and no console:
 // the LED is the only output.
 //   LED solid on        starting up / calibrating (a few seconds)
 //   LED toggles         each time the swing reaches an end
-//   1 blink, pause      init/start failed (pins, clocks, encoder wiring, magnet)
-//   2 blinks, pause     shaft did not move in calibration (power, EN, wiring)
-//   3 blinks, pause     shaft moved the wrong distance (pole pairs != 7, encoder)
-//   fast blinking       encoder reads failing while running (motor disabled)
+//   1 blink, pause      init/start failed (pins, clocks, encoder wiring,
+//   magnet) 2 blinks, pause     shaft did not move in calibration (power, EN,
+//   wiring) 3 blinks, pause     shaft moved the wrong distance (pole pairs !=
+//   7, encoder) fast blinking       encoder reads failing while running (motor
+//   disabled)
 // "0 degrees" is wherever the rotor sits once calibration ends; the AS5600 has
 // no absolute zero.
 namespace sweep {
@@ -133,7 +134,7 @@ constexpr float kTwoPi = 6.28318531f;
 constexpr float kRadPerCount = kTwoPi / 4096.0f; // AS5600: 4096 counts/rev
 
 // Calibration
-constexpr float kAlignV = 2.0f;    // same limit as Test 2 (~0.8 A peak)
+constexpr float kAlignV = 2.0f;      // same limit as Test 3 (~0.8 A peak)
 constexpr float kRampStepRad = 0.1f; // electrical rad per ramp step
 constexpr TickType_t kRampStepTicks = pdMS_TO_TICKS(15);
 constexpr TickType_t kSettleTicks = pdMS_TO_TICKS(600);
@@ -145,8 +146,8 @@ constexpr float kMaxDriveV = 2.0f;     // cap on Uq in this test
 constexpr float kSweepRateRadS = 1.0f; // setpoint speed: 180 deg in ~3 s
 constexpr TickType_t kDwellTicks = pdMS_TO_TICKS(1000);
 constexpr TickType_t kReadTimeout = pdMS_TO_TICKS(20);
-constexpr TickType_t kVelWindowTicks =
-    pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5) : 1;
+constexpr TickType_t kVelWindowTicks = pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5)
+                                                            : 1;
 
 float wrap2Pi(float x) {
   x = fmodf(x, kTwoPi);
@@ -275,7 +276,8 @@ int calibrate(Encoder &enc, ServoMotor &motor, Calib &cal) {
   }
 
   cal.dir = delta > 0.0f ? 1 : -1;
-  // The rotor now sits at electrical angle 0, so this mechanical angle is the zero
+  // The rotor now sits at electrical angle 0, so this mechanical angle is the
+  // zero
   cal.zero_el = wrap2Pi(static_cast<float>(cal.dir * kPolePairs) * mech_b);
   return 0;
 }
@@ -381,9 +383,8 @@ void sweepTestTask(void *argument) {
     // Positive Uq moves the shaft in direction `dir` found during calibration
     const float uq =
         clampf(static_cast<float>(cal.dir) * torque, -kMaxDriveV, kMaxDriveV);
-    const float elec = wrap2Pi(static_cast<float>(cal.dir * kPolePairs) *
-                                   trk.mech() -
-                               cal.zero_el);
+    const float elec = wrap2Pi(
+        static_cast<float>(cal.dir * kPolePairs) * trk.mech() - cal.zero_el);
     motor.setPhaseVoltage(uq, 0.0f, elec);
   }
 }
@@ -391,9 +392,9 @@ void sweepTestTask(void *argument) {
 // --------------------------------------------------------------- Console --
 void printHelp(int test) {
   printf("\n=== Gimbal Test %d ===\n", test);
-  if (test == 1) {
+  if (test == 2) {
     printf("Prints both encoders 5x per second. Turn the shafts by hand.\n");
-  } else if (test == 2) {
+  } else if (test == 3) {
     printf("v <rad/s>  spin speed (6.28 = 1 rev/s, negative = reverse)\n");
     printf("u <volts>  field strength (default 1.0, max %d)\n",
            static_cast<int>(kMaxTestVolts));
@@ -431,7 +432,7 @@ void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
     break;
   }
 
-  if (test == 2) {
+  if (test == 3) {
     if (cmd == 'v') {
       ol_velocity.store(strtof(arg, nullptr));
       printf("velocity = %s rad/s\n", fmt(b1, sizeof b1, ol_velocity.load()));
@@ -456,7 +457,7 @@ void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
     }
   }
 
-  if (test == 3) {
+  if (test == 4) {
     if (cmd == 'x' || cmd == 'y') {
       axis = (cmd == 'x') ? gimbal::kAxisX : gimbal::kAxisY;
       printf("axis %c selected\n", cmd == 'x' ? 'X' : 'Y');
@@ -500,7 +501,7 @@ void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
 
 void printStatus(int test) {
   char b1[16], b2[16], b3[16];
-  if (test == 1) {
+  if (test == 2) {
     for (int i = 0; i < gimbal::kAxisCount; ++i) {
       const gimbal::AxisStatus &st = gimbal::status[i];
       const uint8_t s = st.enc_status.load();
@@ -513,7 +514,7 @@ void printStatus(int test) {
              static_cast<unsigned long>(st.i2c_errors.load()),
              i == 0 ? "  |  " : "\n");
     }
-  } else if (test == 2) {
+  } else if (test == 3) {
     printf("velocity %s rad/s (%s rev/s)  volts %s V\n",
            fmt(b1, sizeof b1, ol_velocity.load()),
            fmt(b2, sizeof b2, ol_velocity.load() / 6.28318531f),
@@ -575,7 +576,7 @@ void consoleTask(void *argument) {
     }
 
     const TickType_t now = xTaskGetTickCount();
-    if (fast_log && test == 3 && now >= next_log) {
+    if (fast_log && test == 4 && now >= next_log) {
       next_log = now + pdMS_TO_TICKS(20); // 50 Hz
       char b1[16], b2[16];
       const gimbal::AxisStatus &st = gimbal::status[axis];
@@ -584,7 +585,8 @@ void consoleTask(void *argument) {
              fmt(b1, sizeof b1, gimbal::target_rad[axis].load() * kRadToDeg),
              fmt(b2, sizeof b2, st.angle_rad.load() * kRadToDeg));
     } else if (!fast_log && now >= next_status) {
-      next_status = now + pdMS_TO_TICKS(1000); // 1hz - change to adjust display speed 
+      next_status =
+          now + pdMS_TO_TICKS(1000); // 1hz - change to adjust display speed
       if (cfg.led) {
         cfg.led->toggle(); // "firmware is running" blink
       }
@@ -613,7 +615,7 @@ TaskHandle_t createOpenLoopTestTask(OpenLoopTestTaskConfig *config) {
 
 TaskHandle_t createSweepTestTask(SweepTestTaskConfig *config) {
   TaskHandle_t handle = nullptr;
-  // Same priority as the Test 1/2 tasks, so it runs as soon as a frame arrives
+  // Same priority as the Test 2/3 tasks, so it runs as soon as a frame arrives
   xTaskCreate(sweepTestTask, "Sweep Test", 512, config,
               tasks::DEFAULT_PRIORITY + 2, &handle);
   return handle;

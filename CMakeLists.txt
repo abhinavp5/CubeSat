@@ -87,6 +87,32 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${APP_SOURCES}
 )
 
+# TinyUSB (git submodule): device stack + CDC class + STM32 FS driver only.
+# Config lives in App/drivers/Inc/tusb_config.h.
+set(TINYUSB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinyusb/src)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    ${TINYUSB_SRC}/tusb.c
+    ${TINYUSB_SRC}/common/tusb_fifo.c
+    ${TINYUSB_SRC}/device/usbd.c
+    ${TINYUSB_SRC}/device/usbd_control.c
+    ${TINYUSB_SRC}/class/cdc/cdc_device.c
+    ${TINYUSB_SRC}/portable/st/stm32_fsdev/dcd_stm32_fsdev.c
+)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${TINYUSB_SRC})
+
+# littlefs (git submodule) on the W25Q128, glue in App/drivers/Src/FlashFs.cpp.
+# The defines change struct lfs_config, so they apply to the whole target.
+set(LITTLEFS_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/littlefs)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    ${LITTLEFS_SRC}/lfs.c
+    ${LITTLEFS_SRC}/lfs_util.c
+)
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${LITTLEFS_SRC})
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+    LFS_NO_MALLOC
+    LFS_THREADSAFE
+)
+
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths

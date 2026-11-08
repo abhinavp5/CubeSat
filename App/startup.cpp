@@ -10,7 +10,7 @@ void MX_FREERTOS_Init(void); // Core/Src/app_freertos.c: defaultTask -> app_main
 
 int main(void) {
   startup_init();
-  debug_uart_init(); // printf -> ST-LINK virtual COM port, from here on
+  debug_uart_init(); // printf -> ST-LINK COM port (NUCLEO) or PCB USB port
   osKernelInitialize();
   MX_FREERTOS_Init();
   osKernelStart();

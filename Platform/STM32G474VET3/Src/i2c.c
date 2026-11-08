@@ -323,7 +323,7 @@ void HAL_I2C_MspInit_custom(I2C_TypeDef* i2cHandle, Pin pin, uint8_t af) // <-- 
     */
     GPIO_InitStruct.Pin = pin.block_mask; // <-- This line changed when importing
     GPIO_InitStruct.Mode = GPIO_MODE_AF_OD;
-    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    GPIO_InitStruct.Pull = GPIO_PULLUP; // <-- This line changed when importing: PCB has no I2C3 pull-ups
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
     GPIO_InitStruct.Alternate = af; // <-- This line changed when importing
     HAL_GPIO_Init(pin.block, &GPIO_InitStruct); // <-- This line changed when importing

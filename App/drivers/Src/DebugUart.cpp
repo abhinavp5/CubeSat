@@ -1,11 +1,14 @@
 #include "DebugUart.h"
+#include "UsbSerial.h"
 #include "peripheral_map.h"
 #include "queue.h"
 #include "semphr.h"
 #include "stm32g4xx_hal.h"
 #include "task.h"
+#include "test_config.h"
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 
 extern "C" int __io_putchar(int ch);
 
@@ -33,9 +36,34 @@ void tx_unlock(bool locked) {
     xSemaphoreGive(tx_mutex);
   }
 }
+
+// Every printf/puts/putchar byte goes through here
+void write_out(const char *buf, int len) {
+#if TEST_MODE == PCB
+  // Send runs between newlines in one call; terminals expect \r\n
+  int start = 0;
+  for (int i = 0; i < len; ++i) {
+    if (buf[i] == '\n') {
+      usb_serial_write(buf + start, i - start);
+      usb_serial_write("\r\n", 2);
+      start = i + 1;
+    }
+  }
+  usb_serial_write(buf + start, len - start);
+#else
+  for (int i = 0; i < len; ++i) {
+    __io_putchar(buf[i]);
+  }
+#endif
+}
 } // namespace
 
 bool debug_uart_init() {
+#if TEST_MODE == PCB
+  rx_queue = xQueueCreate(RX_QUEUE_LEN, sizeof(char));
+  tx_mutex = xSemaphoreCreateMutex();
+  return rx_queue != nullptr && usb_serial_init(rx_queue);
+#endif
   if (!claim_pin(PA2)) {
     return false;
   }
@@ -99,12 +127,17 @@ extern "C" void LPUART1_IRQHandler(void) {
 // syscalls.c sends every printf byte here. Without this definition its weak
 // declaration resolves to address 0 and printf jumps there and crashes.
 extern "C" int __io_putchar(int ch) {
+#if TEST_MODE == PCB
+  const char c = static_cast<char>(ch);
+  write_out(&c, 1);
+#else
   if (ch == '\n') {
     __io_putchar('\r'); // terminals expect \r\n
   }
   while (!(LPUART1->ISR & USART_ISR_TXE_TXFNF)) {
   }
   LPUART1->TDR = static_cast<uint8_t>(ch);
+#endif
   return ch;
 }
 
@@ -123,26 +156,22 @@ extern "C" int printf(const char *format, ...) {
   }
   const int len = n < static_cast<int>(sizeof buf) ? n : sizeof buf - 1;
   const bool locked = tx_lock();
-  for (int i = 0; i < len; ++i) {
-    __io_putchar(buf[i]);
-  }
+  write_out(buf, len);
   tx_unlock(locked);
   return n;
 }
 
 extern "C" int puts(const char *s) {
   const bool locked = tx_lock();
-  while (*s != '\0') {
-    __io_putchar(*s++);
-  }
-  __io_putchar('\n');
+  write_out(s, static_cast<int>(strlen(s)));
+  write_out("\n", 1);
   tx_unlock(locked);
   return 1;
 }
-
 extern "C" int putchar(int ch) {
+  const char c = static_cast<char>(ch);
   const bool locked = tx_lock();
-  __io_putchar(ch);
+  write_out(&c, 1);
   tx_unlock(locked);
   return ch;
 }

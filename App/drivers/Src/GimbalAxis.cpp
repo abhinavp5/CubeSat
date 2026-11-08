@@ -182,7 +182,7 @@ void GimbalAxis::update(const EncoderSample &s) {
   // ---- 1) Stepper motion: slide the field toward the target ----
   const float theta = wrapPi(zero_ + target_); // target, encoder frame
   float est = m0_ + direction_ * f_cmd_ / kPP; // where the rotor should be
-  // The trim only applies in Correct mode, so switching modes in Test 3
+  // The trim only applies in Correct mode, so switching modes in Test 4
   // compares them fairly (a trim learned in Correct mode is not reused)
   const float trim = (mode_ == Mode::Correct) ? trim_ : 0.0f;
   const float goal = wrapPi(theta + trim - est); // still to travel (mech)

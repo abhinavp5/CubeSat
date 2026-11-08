@@ -8,7 +8,7 @@
 
 // One task per gimbal axis. It calibrates the axis, then runs it: wait for
 // an encoder frame, take the latest target from gimbal::target_rad, update.
-// This same task is used for Test 3 and for flight; only where the target
+// This same task is used for Test 4 and for flight; only where the target
 // comes from changes.
 struct GimbalAxisTaskConfig {
   const char *name;

@@ -5,10 +5,10 @@
 // classes as the flight code; they just get their commands from the serial
 // terminal instead of from the ADCS.
 //
-//   Test 1  createEncoderTestTask (one per encoder) + createConsoleTask
-//   Test 2  createOpenLoopTestTask                  + createConsoleTask
-//   Test 3  createGimbalAxisTask (one per axis)     + createConsoleTask
-//   Test 4  createSweepTestTask (no console, no serial: status LED only)
+//   Test 2  createEncoderTestTask (one per encoder) + createConsoleTask
+//   Test 3  createOpenLoopTestTask                  + createConsoleTask
+//   Test 4  createGimbalAxisTask (one per axis)     + createConsoleTask
+//   Test 5  createSweepTestTask (no console, no serial: status LED only)
 
 
 #include "Encoder.h"
@@ -29,7 +29,7 @@ struct OpenLoopTestTaskConfig {
 };
 
 struct ConsoleTaskConfig {
-  int test_number; // 1, 2 or 3
+  int test_number; // 2, 3 or 4
   GPIO *led;       // toggled on every status print; may be nullptr
 };
 

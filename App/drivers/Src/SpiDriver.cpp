@@ -37,6 +37,14 @@ bool SPI::init(uint32_t baudrate) {
   enable_port_clock(sclk_.block);
   enable_port_clock(cs_.block);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, miso_, miso_af_);
+  // Pull MISO down so a silent slave reads 0x00 instead of floating.
+  GPIO_InitTypeDef miso_cfg{};
+  miso_cfg.Pin = miso_.block_mask;
+  miso_cfg.Mode = GPIO_MODE_AF_PP;
+  miso_cfg.Pull = GPIO_PULLDOWN;
+  miso_cfg.Speed = GPIO_SPEED_FREQ_LOW;
+  miso_cfg.Alternate = miso_af_;
+  HAL_GPIO_Init(miso_.block, &miso_cfg);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, mosi_, mosi_af_);
   HAL_SPI_MspInit_custom(peripheral_.spi_handle, sclk_, sclk_af_);
 

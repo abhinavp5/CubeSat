@@ -15,8 +15,11 @@
 #include "ReadFromCameraTask.h"
 #include "ServoMotor.h"
 #include "SpaceCanControllerTask.h"
+#include "UsbSerial.h"
 #include "WriteToFlashTask.h"
 #include "adcs.h"
+#include "board_pins.h"
+#include "ina226.h"
 #include "pindef.h"
 #include "test_config.h"
 #include <stdio.h>
@@ -54,26 +57,21 @@ stablize,
 namespace {
 
 // ---- Gimbal hardware ----
-// Pins from the test plan (NUCLEO-G474RE). Check them against the PCB.
-//   Motor X: IN1/IN2/IN3 = PC0/PC1/PC2 (TIM1 CH1-3), EN tied to 3V3 -> NC
-//   Motor Y: IN1/IN2/IN3 = PA0/PA1/PB10 (TIM2 CH1-3). PB10, not PA2: PA2 is
-//            the debug UART (printf), so it can't be a motor pin too.
-//   Encoder X: SDA/SCL = PC9/PC8 (I2C3)
-//   Encoder Y: SDA/SCL = PC7/PC6 (I2C4)
+// Pins for the NUCLEO bench and the PCB are in board_pins.h (TEST_MODE).
 ServoMotor &motorX() {
-  static ServoMotor m{NC, PC0, PC1, PC2};
+  static ServoMotor m{MOTOR_X_EN, MOTOR_X_U, MOTOR_X_V, MOTOR_X_W};
   return m;
 }
 ServoMotor &motorY() {
-  static ServoMotor m{NC, PA0, PA1, PB10};
+  static ServoMotor m{MOTOR_Y_EN, MOTOR_Y_U, MOTOR_Y_V, MOTOR_Y_W};
   return m;
 }
 Encoder &encoderX() {
-  static Encoder e{PC9, PC8};
+  static Encoder e{ENCODER_X_SDA, ENCODER_X_SCL};
   return e;
 }
 Encoder &encoderY() {
-  static Encoder e{PC7, PC6};
+  static Encoder e{ENCODER_Y_SDA, ENCODER_Y_SCL};
   return e;
 }
 
@@ -81,7 +79,7 @@ void report(const char *what, bool ok) {
   printf("%s %s\n", what, ok ? "ok" : "FAILED (pins taken or invalid?)");
 }
 
-// Both axis tasks, used by Test 3 and by flight
+// Both axis tasks, used by Test 4 and by flight
 [[maybe_unused]] void startGimbalAxes(GimbalAxis::Mode mode) {
   static GimbalAxis axis_x{motorX(), encoderX()};
   static GimbalAxis axis_y{motorY(), encoderY()};
@@ -104,46 +102,59 @@ void report(const char *what, bool ok) {
 // scheduler is already running. The default task has a higher priority than
 // the tasks created here, so they only start running once this returns.
 void app_main() {
+#if TEST_MODE == PCB
+  // Give the PC time to open the USB port so the init reports below are seen
+  usb_serial_wait_connected(pdMS_TO_TICKS(5000));
+#endif
+
 #if GIMBAL_TEST_NUMBER == 1
-  // ---- Test 1: encoders only ----
+  // ---- Test 1: LED blink. Proves the firmware, clocks and FreeRTOS run ----
+  static GPIO led{STATUS_LED, GPIO::Mode::Output};
+  led.init();
+  for (;;) {
+    led.toggle();
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+
+#elif GIMBAL_TEST_NUMBER == 2
+  // ---- Test 2: encoders only ----
   report("Encoder X init", encoderX().init());
   report("Encoder Y init", encoderY().init());
-  static GPIO led{PA5, GPIO::Mode::Output}; // NUCLEO user LED (LD2)
+  static GPIO led{STATUS_LED, GPIO::Mode::Output};
   led.init();
   static EncoderTestTaskConfig enc_x{"Encoder X", gimbal::kAxisX, &encoderX()};
   static EncoderTestTaskConfig enc_y{"Encoder Y", gimbal::kAxisY, &encoderY()};
   createEncoderTestTask(&enc_x);
   createEncoderTestTask(&enc_y);
-  static ConsoleTaskConfig console{1, &led};
-  createConsoleTask(&console);
-
-#elif GIMBAL_TEST_NUMBER == 2
-  // ---- Test 2: open loop, no encoders ----
-  report("Motor X init", motorX().init());
-  report("Motor Y init", motorY().init());
-  static OpenLoopTestTaskConfig open_loop{&motorX(), &motorY()};
-  createOpenLoopTestTask(&open_loop);
-  static ConsoleTaskConfig console{2, nullptr};
+  static ConsoleTaskConfig console{2, &led};
   createConsoleTask(&console);
 
 #elif GIMBAL_TEST_NUMBER == 3
-  // ---- Test 3: closed loop, targets typed over serial ----
-  startGimbalAxes(GimbalAxis::Mode::Correct);
+  // ---- Test 3: open loop, no encoders ----
+  report("Motor X init", motorX().init());
+  // report("Motor Y init", motorY().init());
+  static OpenLoopTestTaskConfig open_loop{&motorX(), nullptr};
+  createOpenLoopTestTask(&open_loop);
   static ConsoleTaskConfig console{3, nullptr};
   createConsoleTask(&console);
 
 #elif GIMBAL_TEST_NUMBER == 4
-  // ---- Test 4: sweep motor X between 0 and 180 deg, no serial ----
-  // The LED shows status (blink codes in GimbalTestTasks.cpp). PA5 is the
-  // NUCLEO's LD2; on the PCB use any free pin. To test Y use
+  // ---- Test 4: closed loop, targets typed over serial ----
+  startGimbalAxes(GimbalAxis::Mode::Correct);
+  static ConsoleTaskConfig console{4, nullptr};
+  createConsoleTask(&console);
+
+#elif GIMBAL_TEST_NUMBER == 5
+  // ---- Test 5: sweep motor X between 0 and 180 deg, no serial ----
+  // The LED shows status (blink codes in GimbalTestTasks.cpp). To test Y use
   // motorY()/encoderY().
-  static GPIO led{PA5, GPIO::Mode::Output};
+  static GPIO led{STATUS_LED, GPIO::Mode::Output};
   led.init();
   static SweepTestTaskConfig sweep{&motorX(), &encoderX(), &led};
   createSweepTestTask(&sweep);
 
-#elif GIMBAL_TEST_NUMBER == 5
-  // ---- Test 5: ADCS SPI only. Polls the F446 bridge every 10 ms ----
+#elif GIMBAL_TEST_NUMBER == 6
+  // ---- Test 6: ADCS SPI only. Polls the F446 bridge every 10 ms ----
   // A2/D13/D12/D11 = PA4 CS, PA5 SCK, PA6 MISO, PA7 MOSI. No LD2: PA5 is SCK.
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
   static Adcs adcs{PA6, PA7, PA5, PA4};
@@ -181,8 +192,8 @@ void app_main() {
         static_cast<unsigned long>(adcs.stale));
   }
 
-#elif GIMBAL_TEST_NUMBER == 6
-  // ---- Test 6: cube reaction, open loop, no encoders ----
+#elif GIMBAL_TEST_NUMBER == 7
+  // ---- Test 7: cube reaction, open loop, no encoders ----
   // ADCS attitude -> MotorControllerTask -> gimbal::target_rad (-roll, -pitch)
   // -> each motor's field. The rotor follows the field like a stepper.
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
@@ -200,9 +211,9 @@ void app_main() {
     }
   }
 
-  // Use Test 3's GimbalAxis path once both encoders answer.
+  // Use Test 4's GimbalAxis path once both encoders answer.
   constexpr int kPolePairs = 7;       // 2804 motor
-  constexpr float kVolts = 1.0f;      // same as Test 2 (~0.4 A peak)
+  constexpr float kVolts = 1.0f;      // same as Test 3 (~0.4 A peak)
   constexpr float kLimitRad = 0.785f; // +/-45 deg mechanical
   constexpr float kStepRad = 0.02f;   // field slew per 1 ms tick (20 rad/s el)
   constexpr float kRadToDeg = 57.2958f;
@@ -234,6 +245,34 @@ void app_main() {
              static_cast<unsigned long>(adcs.stale));
     }
   }
+
+#elif GIMBAL_TEST_NUMBER == 9
+  // ---- Test 9: INA226 power monitor on I2C3 ----
+  // 0.02 ohm shunt: 81.92 mV full scale caps the range at 4.096 A.
+  static Ina226 ina{INA226_SDA, INA226_SCL};
+  bool up = ina.init(0.02f, 4.0f);
+  report("INA226 init", up);
+  // ponytail: prints from the default task; values as mV/uV/mA/mW ints
+  // because nano.specs has no %f.
+  //
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    Ina226Sample s;
+    if (!up || !ina.read(s)) {
+      printf("INA226 read failed\n");
+      continue;
+    }
+    printf("bus %d mV  shunt %d uV  current %d mA  power %d mW\n",
+           static_cast<int>(s.bus_v * 1000), static_cast<int>(s.shunt_v * 1e6f),
+           static_cast<int>(s.current_a * 1000),
+           static_cast<int>(s.power_w * 1000));
+  }
+
+#elif GIMBAL_TEST_NUMBER == 10
+  // ---- Test 10: W25Q128 flash + littlefs console ----
+  static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
+  createFlashConsoleTask(&flash);
+  createWriteToFlashTask();
 
 #else
   // ---- Flight ----
