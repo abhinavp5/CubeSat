@@ -148,7 +148,6 @@ void app_main() {
 #elif GIMBAL_TEST_NUMBER == 5
   // ---- Test 5: CM4 to STM32 SPI2 Communication ----
   // Dedicated SPI2 test mode. Gimbal and flight tasks are disabled.
-  // SPI2 initialization and communication testing will be added here.
   printf("Test 5: CM4-STM32 SPI2 Communication\r\n");
   //createSpi2SmokeTestTask();
   createSpi2ImageTestTask();
