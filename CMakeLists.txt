@@ -87,6 +87,23 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${APP_SOURCES}
 )
 
+# Bench tests live in tests/ and stay out of a flight image. Reconfigure to
+# switch: cmake --preset Debug -DGIMBAL_TEST_NUMBER=6
+set(GIMBAL_TEST_NUMBER 0 CACHE STRING
+    "0 = flight. 1-7, 9, 10 = one bench test (list in App/test_config.h)")
+if(NOT GIMBAL_TEST_NUMBER MATCHES "^[0-9]+$")
+    message(FATAL_ERROR
+        "GIMBAL_TEST_NUMBER must be an integer, got '${GIMBAL_TEST_NUMBER}'")
+endif()
+message(STATUS "GIMBAL_TEST_NUMBER: ${GIMBAL_TEST_NUMBER}")
+if(NOT GIMBAL_TEST_NUMBER EQUAL 0)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/bench_tests.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/GimbalTestTasks.cpp
+    )
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE tests)
+endif()
+
 # TinyUSB (git submodule): device stack + CDC class + STM32 FS driver only.
 # Config lives in App/drivers/Inc/tusb_config.h.
 set(TINYUSB_SRC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinyusb/src)
@@ -125,6 +142,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    GIMBAL_TEST_NUMBER=${GIMBAL_TEST_NUMBER}
 )
 
 #disable exceptions and RTTI for C++, ad 

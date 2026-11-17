@@ -1,6 +1,11 @@
 # Gimbal tests
 
-One firmware image runs one test. Set `GIMBAL_TEST_NUMBER` at the top of `App/app_main.cpp` (the list of numbers is in `App/test_config.h`), rebuild, and flash. The current value is **7**.
+One firmware image runs one test. The list of numbers is in `App/test_config.h`. A plain configure is flight (`GIMBAL_TEST_NUMBER` defaults to 0) and does not link `tests/`. To build a bench image, pass the number at configure time and flash that build:
+
+```
+cmake --preset Debug -DGIMBAL_TEST_NUMBER=6
+cmake --build --preset Debug
+```
 
 Serial is the ST-LINK virtual COM port at **115200 baud**. On tests 2–4, type `h` then Enter for that test's commands.
 
@@ -11,7 +16,7 @@ Serial is the ST-LINK virtual COM port at **115200 baud**. On tests 2–4, type 
 - `NUCLEO`: LPUART1 on PA2/PA3, out through the ST-LINK virtual COM port at 115200 baud.
 - `PCB`: the board's own USB connector (USB CDC via TinyUSB, `UsbSerial.cpp`). It shows up as `/dev/tty.usbmodem*`; the baud setting doesn't matter, and `python3 monitor.py` finds it. `app_main` waits up to 5 s for a terminal to open the port so the init lines aren't lost. Output while no terminal is open is dropped; open one later and type `h` to reprint help.
 
-`app_main()` in `App/app_main.cpp` is the switch. It runs once from `StartDefaultTask` after the FreeRTOS scheduler is already running. The default task has a higher priority than the tasks it creates, so those tasks start only after `app_main()` returns. Tests 1, 6, 7, and 9 never return: they sit in a `for (;;)` loop in the default task.
+`app_main()` runs once from `StartDefaultTask` after the FreeRTOS scheduler is already running. The default task has a higher priority than the tasks it creates, so those tasks start only after `app_main()` returns. When `GIMBAL_TEST_NUMBER` is not 0 it calls `run_bench_test()` in `tests/bench_tests.cpp`. Tests 1, 6, 7, and 9 never return: they sit in a `for (;;)` loop in the default task.
 
 ## Hardware the tests share
 
@@ -40,7 +45,7 @@ Shared numbers between tasks live in `gimbal::` (`App/tasks/Inc/GimbalShared.h`)
 
 ## Test 0 — flight
 
-`GIMBAL_TEST_NUMBER` is anything other than 1–7 or 9 (`#else` in `app_main`).
+`GIMBAL_TEST_NUMBER` is 0, the configure default. The bench sources in `tests/` are not compiled.
 
 What the code does today: it creates a length-1 ADCS queue and an `Adcs` on PA6/PA7/PA5/PA4, then returns. Every task that would use them is commented out:
 

@@ -1,8 +1,13 @@
 #ifndef TEST_CONFIG_H
 #define TEST_CONFIG_H
 
-// Which test to build. Change the number, rebuild, flash.
-
+// Which bench test to build. Pass it at configure time, then build and flash:
+//
+//   cmake --preset Debug -DGIMBAL_TEST_NUMBER=6
+//   cmake --build --preset Debug
+//
+// 0 (the default) is flight and does not link tests/. The bodies are
+// tests/bench_tests.cpp.
 //
 //   0  Flight: ADCS attitude -> gimbal targets -> both axes
 //   1  Test 1: LED blink. LD2 (PA5) toggles every 500 ms, nothing else
@@ -28,6 +33,5 @@
 #define NUCLEO 1
 #define PCB 2
 #define TEST_MODE PCB
-#define GIMBAL_TEST_NUMBER 10
 
 #endif /* TEST_CONFIG_H */
