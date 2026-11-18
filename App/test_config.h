@@ -9,8 +9,8 @@
 //   2  Test 2: encoders only. Prints both angles over serial, blinks LED
 //   3  Test 3: open loop. Spins at 1 rev/s on boot; `v`/`s` change it
 //   4  Test 4: closed loop. Moves each axis to an angle you type
-//   5  Test 5: sweep. Motor X swings 0 <-> 180 deg on its own, no serial
-//              needed; the LED shows status (see GimbalTestTasks.cpp)
+//   5  Test 5: sweep. Motors X and Y swing 0 <-> 180 deg on their own;
+//              progress/errors print over serial, LED shows X's status
 //   6  Test 6: ADCS SPI only. Polls the F446 bridge, prints 1 Hz over serial
 //   7  Test 7: cube reaction. ADCS roll/pitch drive the motors open loop
 //              (no encoders), +/-45 deg
@@ -28,6 +28,6 @@
 #define NUCLEO 1
 #define PCB 2
 #define TEST_MODE PCB
-#define GIMBAL_TEST_NUMBER 10
+#define GIMBAL_TEST_NUMBER 5
 
 #endif /* TEST_CONFIG_H */

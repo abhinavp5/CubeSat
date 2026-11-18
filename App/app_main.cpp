@@ -132,9 +132,12 @@ void app_main() {
 #elif GIMBAL_TEST_NUMBER == 3
   // ---- Test 3: open loop, no encoders ----
   report("Motor X init", motorX().init());
-  // report("Motor Y init", motorY().init());
-  static OpenLoopTestTaskConfig open_loop{&motorX(), nullptr};
-  createOpenLoopTestTask(&open_loop);
+  report("Motor Y init", motorY().init());
+  static OpenLoopTestTaskConfig open_loop_x{&motorX(), nullptr};
+  static OpenLoopTestTaskConfig open_loop_y{&motorY(), nullptr};
+  createOpenLoopTestTask(&open_loop_x);
+  createOpenLoopTestTask(&open_loop_y);
+
   static ConsoleTaskConfig console{3, nullptr};
   createConsoleTask(&console);
 
@@ -145,13 +148,26 @@ void app_main() {
   createConsoleTask(&console);
 
 #elif GIMBAL_TEST_NUMBER == 5
-  // ---- Test 5: sweep motor X between 0 and 180 deg, no serial ----
-  // The LED shows status (blink codes in GimbalTestTasks.cpp). To test Y use
-  // motorY()/encoderY().
+  // ---- Test 5: sweep motors X and Y between 0 and 180 deg ----
+  // Each axis prints its progress / failure reason over serial. The LED shows
+  // motor X's status only (blink codes in GimbalTestTasks.cpp).
+  // Init here, before the tasks run, so two tasks never claim pins or touch
+  // clock registers at the same time (same as startGimbalAxes).
+  report("Motor X init", motorX().init());
+  report("Encoder X init", encoderX().init());
+  report("Motor Y init", motorY().init());
+  report("Encoder Y init", encoderY().init());
+
   static GPIO led{STATUS_LED, GPIO::Mode::Output};
   led.init();
-  static SweepTestTaskConfig sweep{&motorX(), &encoderX(), &led};
-  createSweepTestTask(&sweep);
+  // Y waits until X has finished calibrating (~2.5 s) so both motors never
+  // pull calibration current at once.
+  static SweepTestTaskConfig sweep_x{&motorX(), &encoderX(), &led, "Sweep X",
+                                     0};
+  static SweepTestTaskConfig sweep_y{&motorY(), &encoderY(), nullptr,
+                                     "Sweep Y", 3000};
+  createSweepTestTask(&sweep_x);
+  createSweepTestTask(&sweep_y);
 
 #elif GIMBAL_TEST_NUMBER == 6
   // ---- Test 6: ADCS SPI only. Polls the F446 bridge every 10 ms ----

@@ -36,7 +36,12 @@ struct ConsoleTaskConfig {
 struct SweepTestTaskConfig {
   ServoMotor *motor;
   Encoder *encoder;
-  GPIO *led; // status LED (GPIO::init() already called); may be nullptr
+  GPIO *led; // status LED (GPIO::init() already called); may be nullptr.
+             // Give it to one axis only: two tasks blinking one LED hides
+             // which axis failed.
+  const char *name = "Sweep"; // prefix for the serial messages
+  uint32_t start_delay_ms = 0; // wait before calibrating, so two motors don't
+                               // pull calibration current at the same time
 };
 
 // Every config must stay alive forever (make it static).

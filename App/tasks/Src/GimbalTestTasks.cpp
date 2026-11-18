@@ -169,6 +169,12 @@ void ledSet(const SweepTestTaskConfig &c, bool on) {
 // Stops the motor and blinks `blinks` times, forever
 [[noreturn]] void fail(const SweepTestTaskConfig &c, int blinks) {
   c.motor->disable();
+  static const char *const kReason[] = {
+      "", "init/start or encoder read failed (wiring, I2C, magnet)",
+      "shaft did not move in calibration (motor power, EN, phase wiring)",
+      "shaft moved the wrong distance (pole pairs, encoder, a missing phase)"};
+  printf("[%s] FAILED code %d: %s\n", c.name, blinks,
+         blinks >= 1 && blinks <= 3 ? kReason[blinks] : "?");
   for (;;) {
     for (int i = 0; i < blinks; ++i) {
       ledSet(c, true);
@@ -242,7 +248,7 @@ struct Calib {
 };
 
 // Returns 0 on success, otherwise a blink code for fail()
-int calibrate(Encoder &enc, ServoMotor &motor, Calib &cal) {
+int calibrate(const char *name, Encoder &enc, ServoMotor &motor, Calib &cal) {
   EncoderSample s{};
 
   // 1. Hold a field at electrical angle 0: the rotor magnet snaps to it
@@ -268,6 +274,10 @@ int calibrate(Encoder &enc, ServoMotor &motor, Calib &cal) {
 
   const float delta = wrapPi(mech_b - mech_a);
   const float expected = kTwoPi / static_cast<float>(kPolePairs);
+  char b1[16], b2[16];
+  printf("[%s] calibration: shaft moved %s deg (expected +/-%s)\n", name,
+         fmt(b1, sizeof b1, delta * kRadToDeg, 1),
+         fmt(b2, sizeof b2, expected * kRadToDeg, 1));
   if (fabsf(delta) < 0.2f) {
     return 2; // shaft barely moved
   }
@@ -291,20 +301,31 @@ void sweepTestTask(void *argument) {
   Encoder &enc = *c.encoder;
 
   ledSet(c, true); // solid on = starting up / calibrating
+  if (c.start_delay_ms > 0) {
+    vTaskDelay(pdMS_TO_TICKS(c.start_delay_ms));
+  }
 
-  if (!motor.init() || !enc.init()) {
+  if (!motor.init()) {
+    printf("[%s] motor init failed\n", c.name);
+    fail(c, 1);
+  }
+  if (!enc.init()) {
+    printf("[%s] encoder init failed\n", c.name);
     fail(c, 1);
   }
   // start() records THIS task as the one to notify, so it must run here
   if (!enc.start()) {
+    printf("[%s] encoder start failed\n", c.name);
     fail(c, 1);
   }
   motor.enable();
 
+  printf("[%s] calibrating\n", c.name);
   Calib cal;
-  if (const int code = calibrate(enc, motor, cal)) {
+  if (const int code = calibrate(c.name, enc, motor, cal)) {
     fail(c, code);
   }
+  printf("[%s] calibrated, dir %d, sweeping\n", c.name, cal.dir);
 
   EncoderSample s{};
   AngleTracker trk;
@@ -615,8 +636,9 @@ TaskHandle_t createOpenLoopTestTask(OpenLoopTestTaskConfig *config) {
 
 TaskHandle_t createSweepTestTask(SweepTestTaskConfig *config) {
   TaskHandle_t handle = nullptr;
-  // Same priority as the Test 2/3 tasks, so it runs as soon as a frame arrives
-  xTaskCreate(sweepTestTask, "Sweep Test", 512, config,
+  // Same priority as the Test 2/3 tasks, so it runs as soon as a frame arrives.
+  // 1024 words: the task now calls printf (same as the console task)
+  xTaskCreate(sweepTestTask, config->name, 1024, config,
               tasks::DEFAULT_PRIORITY + 2, &handle);
   return handle;
 }

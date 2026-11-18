@@ -154,9 +154,9 @@ How the axis actually moves is [GimbalAxisTask](#gimbalaxistaskcpp) plus `Gimbal
 
 ## Test 5 — sweep
 
-`app_main` inits LD2 and starts one `sweepTestTask` on motor X and encoder X. There is no console and no serial. To sweep Y, the config in `app_main` has to be changed to `motorY()` / `encoderY()`.
+`app_main` inits both motors and encoders (printing `ok`/`FAILED` for each), then starts one `sweepTestTask` per axis. Y waits 3 s (`start_delay_ms`) so it calibrates after X and the two motors never pull calibration current at once.
 
-The task owns the whole sequence. LED is the only output:
+Each task prints its progress and failure reason over serial, prefixed `[Sweep X]` / `[Sweep Y]`, including how far the shaft moved during calibration. The LED belongs to motor X only. With both axes blinking one LED you can't tell which axis failed. The LED codes for X:
 
 | LED | Meaning |
 | --- | --- |
