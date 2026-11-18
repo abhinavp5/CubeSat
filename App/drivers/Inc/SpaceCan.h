@@ -29,6 +29,7 @@ public:
   uint8_t write(const CanMsg *msg);
   bool switchBus();
   uint8_t read(CanMsg *msg, TickType_t timeout = portMAX_DELAY);
+  void handleMessage(const CanMsg *msg); // call from a task after read()
   static SpaceCan *fromHandle(FDCAN_HandleTypeDef *handle);
   void handleRxInterrupt();
 
@@ -67,5 +68,6 @@ private:
   uint32_t bytesToDlc(uint8_t len) const;
   uint8_t dlcToBytes(uint32_t dlc) const;
   bool _validate_can_pin();
+  bool configureFilters(FDCAN_HandleTypeDef *bus);
 };
 #endif /* SPACE_CAN_H */

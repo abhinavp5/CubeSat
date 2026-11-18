@@ -76,28 +76,50 @@ bool SpaceCan::_validate_can_pin() {
   return true;
 }
 
+bool SpaceCan::configureFilters(FDCAN_HandleTypeDef *bus) {
+  // Dual Filter 1 Heartbeat and SYnc
+  FDCAN_FilterTypeDef filter{};
+  filter.IdType = FDCAN_STANDARD_ID;
+  filter.FilterIndex = 0;
+  filter.FilterType = FDCAN_FILTER_DUAL; // match FilterID1 or FilterID2
+  filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+  filter.FilterID1 = static_cast<uint16_t>(CAN_MSG_ID::HEARTBEAT);
+  filter.FilterID2 = static_cast<uint16_t>(CAN_MSG_ID::SYNC);
+  if (HAL_FDCAN_ConfigFilter(bus, &filter) != HAL_OK) {
+    return false;
+  }
+
+  // Dual Filter 2 SCET Time and UTC Time
+  filter.IdType = FDCAN_STANDARD_ID;
+  filter.FilterIndex = 1;
+  filter.FilterType = FDCAN_FILTER_DUAL; // match FilterID1 or FilterID2
+  filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+  filter.FilterID1 = static_cast<uint16_t>(CAN_MSG_ID::SCET_TIME);
+  filter.FilterID2 = static_cast<uint16_t>(CAN_MSG_ID::UTC_TIME);
+  if (HAL_FDCAN_ConfigFilter(bus, &filter) != HAL_OK) {
+    return false;
+  }
+  // Dual Filter 3 Node ID
+  filter.IdType = FDCAN_STANDARD_ID;
+  filter.FilterIndex = 2;
+  filter.FilterType = FDCAN_FILTER_DUAL; // match FilterID1 or FilterID2
+  filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+  filter.FilterID1 = static_cast<uint16_t>(0x280 + node_id);
+  filter.FilterID2 = static_cast<uint16_t>(0x280 + node_id);
+  if (HAL_FDCAN_ConfigFilter(bus, &filter) != HAL_OK) {
+    return false;
+  }
+  return HAL_FDCAN_ConfigGlobalFilter(bus, FDCAN_REJECT, FDCAN_REJECT,
+                                      FDCAN_REJECT_REMOTE,
+                                      FDCAN_REJECT_REMOTE) == HAL_OK;
+}
+
 uint8_t SpaceCan::start() {
   if (!initialized) {
     return 1;
   }
 
-  // Setup the filter to only accept to current address (0x05 for Sci Board)
-  FDCAN_FilterTypeDef filter{};
-  filter.IdType = FDCAN_STANDARD_ID;
-  filter.FilterIndex = 0;
-  filter.FilterType = FDCAN_FILTER_MASK;
-  filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-  filter.FilterID1 = node_id; // ID to match
-  filter.FilterID2 = 0x7FF;   // compare all 11 ID bits
-
-  if (HAL_FDCAN_ConfigFilter(current_bus_, &filter) != HAL_OK) {
-    return 1;
-  }
-
-  // Global Filter
-  if (HAL_FDCAN_ConfigGlobalFilter(current_bus_, FDCAN_REJECT, FDCAN_REJECT,
-                                   FDCAN_REJECT_REMOTE,
-                                   FDCAN_REJECT_REMOTE) != HAL_OK) {
+  if (!configureFilters(current_bus_)) {
     return 1;
   }
 
@@ -139,7 +161,8 @@ bool SpaceCan::switchBus() {
     current_bus_ = nominal_hfdcan_bus_;
   }
   // Restart the CAN Peripheral
-  if (HAL_FDCAN_Start(current_bus_) != HAL_OK) {
+  if (!configureFilters(current_bus_) ||
+      HAL_FDCAN_Start(current_bus_) != HAL_OK) {
     return false;
   }
 
