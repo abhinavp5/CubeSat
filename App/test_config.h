@@ -27,7 +27,7 @@
 // (USB CDC, shows up as /dev/tty.usbmodem*).
 #define NUCLEO 1
 #define PCB 2
-#define TEST_MODE PCB
-#define GIMBAL_TEST_NUMBER 5
+#define TEST_MODE NUCLEO
+#define GIMBAL_TEST_NUMBER 3
 
 #endif /* TEST_CONFIG_H */

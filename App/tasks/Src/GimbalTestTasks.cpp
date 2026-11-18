@@ -116,15 +116,15 @@ void openLoopTestTask(void *argument) {
 }
 
 // ---------------------------------------------------------------- Test 5 --
-// Swings one motor between 0 and 180 degrees forever. No serial and no console:
-// the LED is the only output.
-//   LED solid on        starting up / calibrating (a few seconds)
-//   LED toggles         each time the swing reaches an end
-//   1 blink, pause      init/start failed (pins, clocks, encoder wiring,
-//   magnet) 2 blinks, pause     shaft did not move in calibration (power, EN,
-//   wiring) 3 blinks, pause     shaft moved the wrong distance (pole pairs !=
-//   7, encoder) fast blinking       encoder reads failing while running (motor
-//   disabled)
+// Swings one motor between 0 and 180 degrees forever. app_main starts one task
+// per axis. No console: each task prints its progress and failure reason over
+// serial, prefixed with its name. Only the task given an LED (motor X) blinks:
+//   LED solid on     starting up / calibrating (a few seconds)
+//   LED toggles      each time the swing reaches an end
+//   1 blink, pause   init/start failed (pins, clocks, encoder wiring, magnet)
+//   2 blinks, pause  shaft did not move in calibration (power, EN, wiring)
+//   3 blinks, pause  shaft moved the wrong distance (pole pairs != 7, encoder)
+//   fast blinking    encoder reads failing while running (motor disabled)
 // "0 degrees" is wherever the rotor sits once calibration ends; the AS5600 has
 // no absolute zero.
 namespace sweep {
