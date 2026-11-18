@@ -1,205 +1,268 @@
 #include "SpaceCan.h"
-#include "SpaceConfig.h"
+#include "peripheral_map.h"
+#include "pindef.h"
 
-SpaceCan *SpaceCan::instances[2] = {nullptr, nullptr};
+// Only validates and claims the pins, like SPI: the FDCAN handles come from
+// FDCAN_init() once the clocks are up.
+SpaceCan::SpaceCan(Pin nominal_bus_RX, Pin nominal_bus_TX, Pin redundant_bus_RX,
+                   Pin redundant_bus_TX, uint8_t node_id)
+    : node_id{node_id}, nominal_{nullptr, nominal_bus_RX, nominal_bus_TX},
+      redundant_{nullptr, redundant_bus_RX, redundant_bus_TX} {
+  initialized = _validate_can_pin();
+  // setting up correct TX Packet
+  txHeader.Identifier = node_id;
+  txHeader.IdType = FDCAN_STANDARD_ID;     // 11-bit CAN ID
+  txHeader.TxFrameType = FDCAN_DATA_FRAME; // normal data frame
+  txHeader.DataLength = FDCAN_DLC_BYTES_0;
+  txHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
+  txHeader.BitRateSwitch = FDCAN_BRS_OFF; // no faster data phase
+  txHeader.FDFormat = FDCAN_CLASSIC_CAN;  // Classic CAN, NOT CAN-FD
+  txHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
+  txHeader.MessageMarker = 0;
 
-SpaceCan::SpaceCan(FDCAN_HandleTypeDef *hfdcan, uint8_t node_id)
-{
-    this->node_id = node_id;
-    this->hfdcan = hfdcan;
-    // setting up correct TX Packet
-    txHeader.Identifier = node_id;
-    txHeader.IdType = FDCAN_STANDARD_ID;     // 11-bit CAN ID
-    txHeader.TxFrameType = FDCAN_DATA_FRAME; // normal data frame
-    txHeader.DataLength = FDCAN_DLC_BYTES_0;
-    txHeader.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
-    txHeader.BitRateSwitch = FDCAN_BRS_OFF; // no faster data phase
-    txHeader.FDFormat = FDCAN_CLASSIC_CAN;  // Classic CAN, NOT CAN-FD
-    txHeader.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
-    txHeader.MessageMarker = 0;
-    instances[hfdcan->Instance == FDCAN1 ? 0 : 1] = this;
-    lock = xSemaphoreCreateMutex();
-    this->rxQueue = xQueueCreate(RX_QUEUE_SIZE, sizeof(CanMsg));
+  lock = xSemaphoreCreateMutex();
+  this->rxQueue = xQueueCreate(RX_QUEUE_SIZE, sizeof(CanMsg));
 }
 
-SpaceCan *SpaceCan::fromHandle(FDCAN_HandleTypeDef *handle)
-{
-    return instances[handle->Instance == FDCAN1 ? 0 : 1];
+// Each bus needs its RX and TX on one FDCAN instance, and the two buses must
+// be on different instances. On success claims the pins and both instances.
+bool SpaceCan::_validate_can_pin() {
+  const Pin pins[] = {nominal_.CAN_Rx, nominal_.Can_tx, redundant_.CAN_Rx,
+                      redundant_.Can_tx};
+  for (size_t i = 0; i < 4; ++i) {
+    if (!pin_is_available(pins[i])) {
+      return false;
+    }
+    for (size_t j = i + 1; j < 4; ++j) {
+      if (pins[i].id == pins[j].id) {
+        return false;
+      }
+    }
+  }
+
+  int nominal_idx = -1;
+  int redundant_idx = -1;
+  for (size_t idx = 0; idx < can_peripheral_list.size(); ++idx) {
+    const valid_can_configs &p = can_peripheral_list[idx];
+    // The imported fdcan.c only generated FDCAN1 and FDCAN2
+    if (p.handle() == FDCAN3 || occupied_map_[idx]) {
+      continue;
+    }
+    const int n_rx = find_af(p.RX, nominal_.CAN_Rx);
+    const int n_tx = find_af(p.TX, nominal_.Can_tx);
+    const int r_rx = find_af(p.RX, redundant_.CAN_Rx);
+    const int r_tx = find_af(p.TX, redundant_.Can_tx);
+    if (nominal_idx < 0 && n_rx >= 0 && n_tx >= 0) {
+      nominal_idx = static_cast<int>(idx);
+      nominal_rx_af_ = static_cast<uint8_t>(n_rx);
+      nominal_tx_af_ = static_cast<uint8_t>(n_tx);
+    } else if (redundant_idx < 0 && r_rx >= 0 && r_tx >= 0) {
+      redundant_idx = static_cast<int>(idx);
+      redundant_rx_af_ = static_cast<uint8_t>(r_rx);
+      redundant_tx_af_ = static_cast<uint8_t>(r_tx);
+    }
+  }
+  if (nominal_idx < 0 || redundant_idx < 0) {
+    return false;
+  }
+
+  occupied_map_[nominal_idx] = true;
+  occupied_map_[redundant_idx] = true;
+  for (const Pin &pin : pins) {
+    claim_pin(pin);
+  }
+  nominal_.can_handle = can_peripheral_list[nominal_idx].handle();
+  redundant_.can_handle = can_peripheral_list[redundant_idx].handle();
+  return true;
 }
 
-uint8_t SpaceCan::start()
-{
-    if (!initialized)
-    {
-        return 1;
-    }
+uint8_t SpaceCan::start() {
+  if (!initialized) {
+    return 1;
+  }
 
-    // Setup the filter to only accept to current address (0x05 for Sci Board)
-    FDCAN_FilterTypeDef filter{};
-    filter.IdType = FDCAN_STANDARD_ID;
-    filter.FilterIndex = 0;
-    filter.FilterType = FDCAN_FILTER_MASK;
-    filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-    filter.FilterID1 = node_id; // ID to match
-    filter.FilterID2 = 0x7FF;   // compare all 11 ID bits
+  // Setup the filter to only accept to current address (0x05 for Sci Board)
+  FDCAN_FilterTypeDef filter{};
+  filter.IdType = FDCAN_STANDARD_ID;
+  filter.FilterIndex = 0;
+  filter.FilterType = FDCAN_FILTER_MASK;
+  filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
+  filter.FilterID1 = node_id; // ID to match
+  filter.FilterID2 = 0x7FF;   // compare all 11 ID bits
 
-    if (HAL_FDCAN_ConfigFilter(hfdcan, &filter) != HAL_OK)
-    {
-        return 1;
-    }
+  if (HAL_FDCAN_ConfigFilter(current_bus_, &filter) != HAL_OK) {
+    return 1;
+  }
 
-    // Global Filter
-    if (HAL_FDCAN_ConfigGlobalFilter(
-            hfdcan,
-            FDCAN_REJECT,
-            FDCAN_REJECT,
-            FDCAN_REJECT_REMOTE,
-            FDCAN_REJECT_REMOTE) != HAL_OK)
-    {
-        return 1;
-    }
+  // Global Filter
+  if (HAL_FDCAN_ConfigGlobalFilter(current_bus_, FDCAN_REJECT, FDCAN_REJECT,
+                                   FDCAN_REJECT_REMOTE,
+                                   FDCAN_REJECT_REMOTE) != HAL_OK) {
+    return 1;
+  }
 
-    // Start CAN peripheral
-    if (HAL_FDCAN_Start(hfdcan) != HAL_OK)
-    {
-        return 1;
-    }
+  // Start CAN peripheral
+  if (HAL_FDCAN_Start(current_bus_) != HAL_OK) {
+    return 1;
+  }
 
-    // Enable Callback Notifications
-    if (HAL_FDCAN_ActivateNotification(
-            hfdcan,
-            FDCAN_IT_RX_FIFO0_NEW_MESSAGE,
-            0) != HAL_OK)
-    {
-        return 1;
-    }
+  // Enable Callback Notifications
+  if (HAL_FDCAN_ActivateNotification(
+          current_bus_, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0) != HAL_OK) {
+    return 1;
+  }
 
+  last_heartbeat_ = xTaskGetTickCount(); // full timeout before first failover
+  return 0;
+}
+
+uint8_t SpaceCan::write(const CanMsg *msg) {
+  if (!initialized) {
+    return 1;
+  }
+  xSemaphoreTake(lock, portMAX_DELAY); // Acquire the lock
+  txHeader.Identifier = msg->id;
+  txHeader.DataLength = bytesToDlc(msg->len);
+  HAL_StatusTypeDef status =
+      HAL_FDCAN_AddMessageToTxFifoQ(current_bus_, &txHeader, msg->data);
+  xSemaphoreGive(lock);
+  if (status != HAL_OK) {
+    return 1;
+  }
+  return 0;
+}
+
+bool SpaceCan::switchBus() {
+  if (current_bus_ == nominal_hfdcan_bus_) {
+    current_bus_ = redundant_hfdcan_bus_;
+  } else {
+    current_bus_ = nominal_hfdcan_bus_;
+  }
+  // Restart the CAN Peripheral
+  if (HAL_FDCAN_Start(current_bus_) != HAL_OK) {
+    return false;
+  }
+
+  if (HAL_FDCAN_ActivateNotification(
+          current_bus_, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0) != HAL_OK) {
+    return false;
+  }
+  last_heartbeat_ = xTaskGetTickCount(); // give the new bus a full timeout
+  return true;
+}
+
+uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout) {
+  if (!initialized) {
+    return 1;
+  }
+  return xQueueReceive(this->rxQueue, msg, timeout);
+}
+
+void SpaceCan::handleMessage(const CanMsg *msg) {
+  switch (static_cast<CAN_MSG_ID>(msg->id)) {
+  case CAN_MSG_ID::HEARTBEAT:
+    // TODO: handle heartbeat
+    break;
+  case CAN_MSG_ID::SYNC:
+    // TODO: handle sync
+    break;
+  case CAN_MSG_ID::SCET_TIME:
+    // TODO: handle SCET time
+    break;
+  case CAN_MSG_ID::UTC_TIME:
+    // TODO: handle UTC time
+    break;
+  case CAN_MSG_ID::REQUEST:
+    // TODO: handle request
+    break;
+  }
+}
+
+void SpaceCan::handleRxInterrupt() {
+  FDCAN_RxHeaderTypeDef header{};
+  CanMsg msg{};
+
+  if (HAL_FDCAN_GetRxMessage(current_bus_, FDCAN_RX_FIFO0, &header, msg.data) !=
+      HAL_OK) {
+    return;
+  }
+  msg.id = static_cast<uint16_t>(header.Identifier);
+  msg.len = dlcToBytes(header.DataLength);
+  if (msg.id == static_cast<uint16_t>(CAN_MSG_ID::HEARTBEAT)) {
+    last_heartbeat_ = xTaskGetTickCountFromISR();
+  }
+  // Check the type of message and handle accordingly
+
+  BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+  xQueueSendFromISR(rxQueue, &msg, &xHigherPriorityTaskWoken);
+  portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+}
+
+uint32_t SpaceCan::bytesToDlc(uint8_t len) const {
+  if (len > 8) {
+    len = 8;
+  }
+
+  switch (len) {
+  case 0:
+    return FDCAN_DLC_BYTES_0;
+  case 1:
+    return FDCAN_DLC_BYTES_1;
+  case 2:
+    return FDCAN_DLC_BYTES_2;
+  case 3:
+    return FDCAN_DLC_BYTES_3;
+  case 4:
+    return FDCAN_DLC_BYTES_4;
+  case 5:
+    return FDCAN_DLC_BYTES_5;
+  case 6:
+    return FDCAN_DLC_BYTES_6;
+  case 7:
+    return FDCAN_DLC_BYTES_7;
+  case 8:
+    return FDCAN_DLC_BYTES_8;
+  default:
+    return FDCAN_DLC_BYTES_8;
+  }
+}
+
+uint8_t SpaceCan::dlcToBytes(uint32_t dlc) const {
+  switch (dlc) {
+  case FDCAN_DLC_BYTES_0:
     return 0;
+  case FDCAN_DLC_BYTES_1:
+    return 1;
+  case FDCAN_DLC_BYTES_2:
+    return 2;
+  case FDCAN_DLC_BYTES_3:
+    return 3;
+  case FDCAN_DLC_BYTES_4:
+    return 4;
+  case FDCAN_DLC_BYTES_5:
+    return 5;
+  case FDCAN_DLC_BYTES_6:
+    return 6;
+  case FDCAN_DLC_BYTES_7:
+    return 7;
+  case FDCAN_DLC_BYTES_8:
+    return 8;
+  default:
+    return 8; // conservative fallback
+  }
 }
 
-uint8_t SpaceCan::write(const CanMsg *msg)
-{
-    if (!initialized)
-    {
-        return 1;
-    }
-    xSemaphoreTake(lock, portMAX_DELAY); // Acquire the lock
-    txHeader.Identifier = msg->id;
-    txHeader.DataLength = bytesToDlc(msg->len);
-    HAL_StatusTypeDef status =
-        HAL_FDCAN_AddMessageToTxFifoQ(
-            hfdcan,
-            &txHeader,
-            msg->data);
-    xSemaphoreGive(lock);
-    if (status != HAL_OK)
-    {
-        return 1;
-    }
-    return 0;
+extern "C" {
+/*
+CAN Interupt
+*/
+void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan,
+                               uint32_t RxFifo0ITs) {
+  if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) == 0) {
+    return;
+  }
+  if (SpaceCan *bus = SpaceCan::fromHandle(hfdcan)) {
+    bus->handleRxInterrupt();
+  }
 }
-
-uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout)
-{
-    if (!initialized)
-    {
-        return 1;
-    }
-    return xQueueReceive(this->rxQueue, msg, timeout);
-}
-
-void SpaceCan::handleRxInterrupt()
-{
-    FDCAN_RxHeaderTypeDef header{};
-    CanMsg msg{};
-
-    if (HAL_FDCAN_GetRxMessage(
-            hfdcan,
-            FDCAN_RX_FIFO0,
-            &header,
-            msg.data) != HAL_OK)
-    {
-        return;
-    }
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    xQueueSendFromISR(rxQueue, &msg, &xHigherPriorityTaskWoken);
-    portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-}
-
-uint32_t SpaceCan::bytesToDlc(uint8_t len) const
-{
-    // Clamp to 8 bytes; extend if you move to CAN FD later.
-    if (len > 8)
-    {
-        len = 8;
-    }
-
-    switch (len)
-    {
-    case 0:
-        return FDCAN_DLC_BYTES_0;
-    case 1:
-        return FDCAN_DLC_BYTES_1;
-    case 2:
-        return FDCAN_DLC_BYTES_2;
-    case 3:
-        return FDCAN_DLC_BYTES_3;
-    case 4:
-        return FDCAN_DLC_BYTES_4;
-    case 5:
-        return FDCAN_DLC_BYTES_5;
-    case 6:
-        return FDCAN_DLC_BYTES_6;
-    case 7:
-        return FDCAN_DLC_BYTES_7;
-    case 8:
-        return FDCAN_DLC_BYTES_8;
-    default:
-        return FDCAN_DLC_BYTES_8;
-    }
-}
-
-uint8_t SpaceCan::dlcToBytes(uint32_t dlc) const
-{
-    switch (dlc)
-    {
-    case FDCAN_DLC_BYTES_0:
-        return 0;
-    case FDCAN_DLC_BYTES_1:
-        return 1;
-    case FDCAN_DLC_BYTES_2:
-        return 2;
-    case FDCAN_DLC_BYTES_3:
-        return 3;
-    case FDCAN_DLC_BYTES_4:
-        return 4;
-    case FDCAN_DLC_BYTES_5:
-        return 5;
-    case FDCAN_DLC_BYTES_6:
-        return 6;
-    case FDCAN_DLC_BYTES_7:
-        return 7;
-    case FDCAN_DLC_BYTES_8:
-        return 8;
-    default:
-        return 8; // conservative fallback
-    }
-}
-
-extern "C"
-{
-    /*
-    CAN Interupt
-    */
-    void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
-    {
-        if ((RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) == 0)
-        {
-            return;
-        }
-        if (SpaceCan *bus = SpaceCan::fromHandle(hfdcan))
-        {
-            bus->handleRxInterrupt();
-        }
-    }
 }
