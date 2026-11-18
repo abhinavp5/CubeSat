@@ -309,7 +309,7 @@ void SpaceCan::handleMessage(const CanMsg *msg) {
     // TODO: PREP_PCB_POWER_OFF and SAFE_SPACECRAFT (function ID in data[2])
     break;
   case SPACECAN_SERVICE::CONNECTION_TEST:
-    // TODO: reply REP_CONNECTION_TEST
+    reply(SPACECAN_SERVICE::REP_CONNECTION_TEST);
     break;
   case SPACECAN_SERVICE::REQUEST_PARAMETER_REPORT:
     // TODO: reply REP_PARAMETER_REPORT with the parameters
