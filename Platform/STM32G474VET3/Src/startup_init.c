@@ -174,8 +174,8 @@ void startup_init(void)
     SystemClock_Config();
     // MX_GPIO_Init();
     MX_CORDIC_Init();
-    MX_FDCAN1_Init();
-    MX_FDCAN2_Init();
+    // MX_FDCAN1_Init(); // FDCAN is configured by App/drivers (SpaceCan::init)
+    // MX_FDCAN2_Init();
     MX_RTC_Init();
     // MX_SPI1_Init(); // SPI is configured by App/drivers (SPI::init)
     // MX_TIM1_Init();

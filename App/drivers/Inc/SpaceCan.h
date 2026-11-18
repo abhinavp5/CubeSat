@@ -25,6 +25,12 @@ public:
            Pin redundant_bus_TX,
            uint8_t node_id = static_cast<uint8_t>(CAN_ID_TYPE::PENTACUBE));
 
+  // FDCAN clock the imported fdcan.c assumes (HSI, no APB1 divider)
+  static constexpr uint32_t BAUD_CLOCK_HZ = 16000000;
+
+  // Configures the pins and both FDCAN instances. Call once after
+  // SystemClock_Config(), before start().
+  bool init(uint32_t baudrate = 1000000);
   uint8_t start();
   uint8_t write(const CanMsg *msg);
   bool switchBus();
@@ -47,6 +53,10 @@ private:
   // Instance + pins of each bus; can_handle is filled by _validate_can_pin()
   can_peripheral nominal_{};
   can_peripheral redundant_{};
+
+  // One SpaceCan owns both FDCAN instances fdcan.c supports, so the RX
+  // callback only ever needs this one
+  inline static SpaceCan *instance_ = nullptr;
 
   // Written by the RX interrupt, read by the controller task
   volatile TickType_t last_heartbeat_ = 0;

@@ -2,6 +2,12 @@
 #include "peripheral_map.h"
 #include "pindef.h"
 
+// Imported CubeMX code, Platform/STM32G474VET3/Src/fdcan.c
+extern "C" {
+FDCAN_HandleTypeDef *FDCAN_init(FDCAN_GlobalTypeDef *inst, uint32_t baudrate);
+void HAL_FDCAN_MspInit_custom(FDCAN_GlobalTypeDef *inst, Pin pin, uint8_t af);
+}
+
 // Only validates and claims the pins, like SPI: the FDCAN handles come from
 // FDCAN_init() once the clocks are up.
 SpaceCan::SpaceCan(Pin nominal_bus_RX, Pin nominal_bus_TX, Pin redundant_bus_RX,
@@ -114,9 +120,54 @@ bool SpaceCan::configureFilters(FDCAN_HandleTypeDef *bus) {
                                       FDCAN_REJECT_REMOTE) == HAL_OK;
 }
 
-uint8_t SpaceCan::start() {
+bool SpaceCan::init(uint32_t baudrate) {
   if (!initialized) {
-    return 1;
+    return false; // invalid pins or FDCAN instances already claimed
+  }
+  if (current_bus_ != nullptr) {
+    return true;
+  }
+  // The imported fdcan.c picks the prescaler from a 16 MHz FDCAN clock (PCLK1)
+  if (HAL_RCC_GetPCLK1Freq() != BAUD_CLOCK_HZ) {
+    return false;
+  }
+
+  // The imported MspInit only enables the ports of CubeMX's original pins
+  auto init_pin = [](FDCAN_GlobalTypeDef *inst, Pin pin, uint8_t af) {
+    enable_port_clock(pin.block);
+    HAL_FDCAN_MspInit_custom(inst, pin, af);
+  };
+  init_pin(nominal_.can_handle, nominal_.CAN_Rx, nominal_rx_af_);
+  init_pin(nominal_.can_handle, nominal_.Can_tx, nominal_tx_af_);
+  init_pin(redundant_.can_handle, redundant_.CAN_Rx, redundant_rx_af_);
+  init_pin(redundant_.can_handle, redundant_.Can_tx, redundant_tx_af_);
+
+  // The imported MX_FDCANx_Init swallows HAL errors, so check the handle state
+  FDCAN_HandleTypeDef *nominal = FDCAN_init(nominal_.can_handle, baudrate);
+  FDCAN_HandleTypeDef *redundant = FDCAN_init(redundant_.can_handle, baudrate);
+  if (nominal == nullptr || nominal->State != HAL_FDCAN_STATE_READY ||
+      redundant == nullptr || redundant->State != HAL_FDCAN_STATE_READY) {
+    return false;
+  }
+  nominal_hfdcan_bus_ = nominal;
+  redundant_hfdcan_bus_ = redundant;
+  current_bus_ = nominal;
+  instance_ = this;
+  return true;
+}
+
+SpaceCan *SpaceCan::fromHandle(FDCAN_HandleTypeDef *handle) {
+  SpaceCan *bus = instance_;
+  if (bus != nullptr && (handle == bus->nominal_hfdcan_bus_ ||
+                         handle == bus->redundant_hfdcan_bus_)) {
+    return bus;
+  }
+  return nullptr;
+}
+
+uint8_t SpaceCan::start() {
+  if (current_bus_ == nullptr) {
+    return 1; // init() not run or failed
   }
 
   if (!configureFilters(current_bus_)) {
@@ -139,7 +190,7 @@ uint8_t SpaceCan::start() {
 }
 
 uint8_t SpaceCan::write(const CanMsg *msg) {
-  if (!initialized) {
+  if (current_bus_ == nullptr) {
     return 1;
   }
   xSemaphoreTake(lock, portMAX_DELAY); // Acquire the lock
@@ -155,6 +206,11 @@ uint8_t SpaceCan::write(const CanMsg *msg) {
 }
 
 bool SpaceCan::switchBus() {
+  if (current_bus_ == nullptr) {
+    return false;
+  }
+  // Back to READY, else switching back to this bus later can't set filters
+  HAL_FDCAN_Stop(current_bus_);
   if (current_bus_ == nominal_hfdcan_bus_) {
     current_bus_ = redundant_hfdcan_bus_;
   } else {

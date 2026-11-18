@@ -6,7 +6,8 @@
 
 namespace {
 void spaceCanControllerTask(void *) {
-  SpaceCan space_can = SpaceCan(PD1, PD0, PB12, PB13);
+  SpaceCan space_can = SpaceCan(PD0, PD1, PB12, PB13);
+  space_can.init(1000000);
   space_can.start();
 
   while (1) {
@@ -22,7 +23,7 @@ void spaceCanControllerTask(void *) {
 
 TaskHandle_t createSpaceCanControllerTask() {
   TaskHandle_t handle = nullptr;
-  xTaskCreate(spaceCanControllerTask, "Space CAN Controller Task",
-              tasks::STACK_SIZE, nullptr, tasks::DEFAULT_PRIORITY, &handle);
+  xTaskCreate(spaceCanControllerTask, "Space CAN Controller Task", 512, nullptr,
+              tasks::DEFAULT_PRIORITY, &handle);
   return handle;
 }

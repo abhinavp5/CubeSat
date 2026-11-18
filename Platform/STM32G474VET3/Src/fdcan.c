@@ -48,10 +48,11 @@ void MX_FDCAN1_Init(uint32_t baudrate) // <-- This line changed when importing
   hfdcan1.Init.AutoRetransmission = DISABLE;
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
+  // 16 tq per bit, sample point 87.5%. Set before the prescaler, which reads them. // <-- This line changed when importing
+  hfdcan1.Init.NominalSyncJumpWidth = 2; // <-- This line changed when importing
+  hfdcan1.Init.NominalTimeSeg1 = 13; // <-- This line changed when importing
+  hfdcan1.Init.NominalTimeSeg2 = 2; // <-- This line changed when importing
   hfdcan1.Init.NominalPrescaler = calculate_prescaler(&hfdcan1, 16000000, baudrate); // <-- This line changed when importing
-  hfdcan1.Init.NominalSyncJumpWidth = 1;
-  hfdcan1.Init.NominalTimeSeg1 = 1;
-  hfdcan1.Init.NominalTimeSeg2 = 1;
   hfdcan1.Init.DataPrescaler = 1;
   hfdcan1.Init.DataSyncJumpWidth = 1;
   hfdcan1.Init.DataTimeSeg1 = 1;
@@ -86,10 +87,11 @@ void MX_FDCAN2_Init(uint32_t baudrate) // <-- This line changed when importing
   hfdcan2.Init.AutoRetransmission = DISABLE;
   hfdcan2.Init.TransmitPause = DISABLE;
   hfdcan2.Init.ProtocolException = DISABLE;
+  // 16 tq per bit, sample point 87.5%. Set before the prescaler, which reads them. // <-- This line changed when importing
+  hfdcan2.Init.NominalSyncJumpWidth = 2; // <-- This line changed when importing
+  hfdcan2.Init.NominalTimeSeg1 = 13; // <-- This line changed when importing
+  hfdcan2.Init.NominalTimeSeg2 = 2; // <-- This line changed when importing
   hfdcan2.Init.NominalPrescaler = calculate_prescaler(&hfdcan2, 16000000, baudrate); // <-- This line changed when importing
-  hfdcan2.Init.NominalSyncJumpWidth = 1;
-  hfdcan2.Init.NominalTimeSeg1 = 1;
-  hfdcan2.Init.NominalTimeSeg2 = 1;
   hfdcan2.Init.DataPrescaler = 1;
   hfdcan2.Init.DataSyncJumpWidth = 1;
   hfdcan2.Init.DataTimeSeg1 = 1;
