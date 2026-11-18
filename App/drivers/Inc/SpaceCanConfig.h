@@ -5,6 +5,20 @@
 #include "queue.h"
 #include <cstdint>
 
+struct HouseKeepingData {
+  uint16_t bus_mv;    // INA226 VBUS, little-endian on the wire
+  int16_t current_ma; // INA226 shunt current, signed
+  uint8_t mode;       // HAB_OPERATIONAL_MODE
+  uint8_t flags;
+};
+
+// Housekeeping flags
+constexpr uint8_t HK_REDUNDANT_BUS = 1u << 0;
+constexpr uint8_t HK_OVERCURRENT = 1u << 1;
+constexpr uint8_t HK_STORAGE_FULL = 1u << 2;
+constexpr uint8_t HK_GIMBAL_SLIP = 1u << 3;
+constexpr uint8_t HK_INA226_FAIL = 1u << 4;
+
 enum class CAN_ID_TYPE {
   OBC = 0x01,
   ADCS = 0x02,

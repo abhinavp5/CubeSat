@@ -235,19 +235,54 @@ uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout) {
   return initialized && xQueueReceive(this->rxQueue, msg, timeout) == pdTRUE;
 }
 
+void SpaceCan::setHousekeeping(HouseKeepingData data) { housekeeping_ = data; }
+
+void SpaceCan::reply(SPACECAN_SERVICE service) {
+  CanMsg msg{};
+  msg.id = static_cast<uint16_t>(CAN_MSG_ID::REPLY) + node_id;
+  msg.len = 2;
+  const auto svc = static_cast<uint16_t>(service);
+  msg.data[0] = static_cast<uint8_t>(svc >> 8);
+  msg.data[1] = static_cast<uint8_t>(svc);
+  write(&msg);
+}
+
+void SpaceCan::sendHousekeeping() {
+  CanMsg msg{};
+  msg.id = static_cast<uint16_t>(CAN_MSG_ID::REPLY) + node_id;
+  msg.len = 8;
+  const auto svc =
+      static_cast<uint16_t>(SPACECAN_SERVICE::REP_SINGLE_HOUSEKEEPING);
+  msg.data[0] = static_cast<uint8_t>(svc >> 8);
+  msg.data[1] = static_cast<uint8_t>(svc);
+  msg.data[2] = static_cast<uint8_t>(housekeeping_.bus_mv);
+  msg.data[3] = static_cast<uint8_t>(housekeeping_.bus_mv >> 8);
+  msg.data[4] = static_cast<uint8_t>(housekeeping_.current_ma);
+  msg.data[5] = static_cast<uint8_t>(housekeeping_.current_ma >> 8);
+  msg.data[6] = housekeeping_.mode;
+  uint8_t flags = static_cast<uint8_t>(housekeeping_.flags & ~HK_REDUNDANT_BUS);
+  if (current_bus_ == redundant_hfdcan_bus_) {
+    flags |= HK_REDUNDANT_BUS;
+  }
+  msg.data[7] = flags;
+  write(&msg);
+}
+
 void SpaceCan::handleMessage(const CanMsg *msg) {
   switch (static_cast<CAN_MSG_ID>(msg->id)) {
   case CAN_MSG_ID::HEARTBEAT:
-    // TODO: handle heartbeat
+    // already handled in handleRxInterrupt()
     break;
   case CAN_MSG_ID::SYNC:
-    // TODO: handle sync
+    if (periodic_hk_) {
+      sendHousekeeping();
+    }
     break;
   case CAN_MSG_ID::SCET_TIME:
-    // TODO: handle SCET time
+    // ignore for now
     break;
   case CAN_MSG_ID::UTC_TIME:
-    // TODO: handle UTC time
+    // ignore for now
     break;
   default:
     break;
@@ -260,13 +295,15 @@ void SpaceCan::handleMessage(const CanMsg *msg) {
   }
   switch (static_cast<SPACECAN_SERVICE>(msg->data[0] << 8 | msg->data[1])) {
   case SPACECAN_SERVICE::ENABLE_PERIODIC_HOUSEKEEPING:
-    // TODO: enable periodic housekeeping, reply REP_SUCCESS
+    periodic_hk_ = true;
+    reply(SPACECAN_SERVICE::REP_SUCCESS);
     break;
   case SPACECAN_SERVICE::DISABLE_PERIODIC_HOUSEKEEPING:
-    // TODO: disable periodic housekeeping, reply REP_SUCCESS
+    periodic_hk_ = false;
+    reply(SPACECAN_SERVICE::REP_SUCCESS);
     break;
   case SPACECAN_SERVICE::REQUEST_SINGLE_HOUSEKEEPING:
-    // TODO: reply REP_SINGLE_HOUSEKEEPING with the report
+    sendHousekeeping();
     break;
   case SPACECAN_SERVICE::PERFORM_FUNCTION:
     // TODO: PREP_PCB_POWER_OFF and SAFE_SPACECRAFT (function ID in data[2])
@@ -286,8 +323,8 @@ void SpaceCan::handleRxInterrupt() {
   FDCAN_RxHeaderTypeDef header{};
   CanMsg msg{};
 
-  if (HAL_FDCAN_GetRxMessage(current_bus_, FDCAN_RX_FIFO0, &header,
-                             msg.data) != HAL_OK) {
+  if (HAL_FDCAN_GetRxMessage(current_bus_, FDCAN_RX_FIFO0, &header, msg.data) !=
+      HAL_OK) {
     return;
   }
   msg.id = static_cast<uint16_t>(header.Identifier);

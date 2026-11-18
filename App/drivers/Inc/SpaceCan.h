@@ -47,12 +47,23 @@ public:
            pdMS_TO_TICKS(HEARTBEAT_INTERVAL_MS);
   }
 
+  void setHousekeeping(HouseKeepingData data);
+  void requestSingleHousekeeping();
+  void performFunction(SPACECAN_FUNCTION function);
+  void requestConnectionTest();
+  void requestParameterReport();
+
 private:
   static constexpr uint8_t RX_QUEUE_SIZE = 16;
   uint8_t node_id;
   // Instance + pins of each bus; can_handle is filled by _validate_can_pin()
   can_peripheral nominal_{};
   can_peripheral redundant_{};
+  bool periodic_hk_ = false;
+  HouseKeepingData housekeeping_{0, 0, 0, HK_INA226_FAIL};
+
+  void reply(SPACECAN_SERVICE service);
+  void sendHousekeeping();
 
   // One SpaceCan owns both FDCAN instances fdcan.c supports, so the RX
   // callback only ever needs this one
