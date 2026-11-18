@@ -110,8 +110,8 @@ bool SpaceCan::configureFilters(FDCAN_HandleTypeDef *bus) {
   filter.FilterIndex = 2;
   filter.FilterType = FDCAN_FILTER_DUAL; // match FilterID1 or FilterID2
   filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-  filter.FilterID1 = static_cast<uint16_t>(0x280 + node_id);
-  filter.FilterID2 = static_cast<uint16_t>(0x280 + node_id);
+  filter.FilterID1 = static_cast<uint16_t>(0x285);
+  filter.FilterID2 = static_cast<uint16_t>(0x285);
   if (HAL_FDCAN_ConfigFilter(bus, &filter) != HAL_OK) {
     return false;
   }

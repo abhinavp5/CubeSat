@@ -10,6 +10,7 @@ enum class CAN_ID_TYPE {
   COMM = 0x03,
   EPS = 0x04,
   PENTACUBE = 0x05,
+  SDR = 0x06
 };
 
 enum class CAN_MSG_ID : uint16_t {
@@ -21,14 +22,16 @@ enum class CAN_MSG_ID : uint16_t {
   // REPLY  = 0x300 + NODE_ID Originator Responder board
 };
 
+// HAB Requirements Appendix A, Table 4
 enum class HAB_OPERATIONAL_MODE {
-  INHIBITED,        // Payload 1 OFF
-  SAFE,             // Payl oad 1 OFF
-  STANDBY_NO_COMMS, // Payload 1 OFF
-  FLIGHT_COMMS,     // Payload 1 ON
-  FLIGHT_NO_COMMS,  // Payload 1 ON
-  BLOCKED,          // Payload 1 OFF
-  RF_TEST
+  INHIBITED,        // Pentacube OFF
+  SAFE,             // Pentacube OFF, initial mode after power-up
+  STANDBY,          // Pentacube OFF
+  STANDBY_NO_COMMS, // Pentacube OFF
+  FLIGHT,           // Pentacube NOMINAL
+  FLIGHT_NO_COMMS,  // Pentacube NOMINAL
+  BLOCKED,          // Pentacube OFF, storage full
+  RF_TEST           // radios only, Pentacube state not specified
 };
 
 #endif /* SPACE_CAN_CONFIG_H */

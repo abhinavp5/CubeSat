@@ -46,16 +46,17 @@ add_subdirectory(cmake/stm32cubemx)
 
 # Startup is ours (Rivanna3S pattern): main() is App/startup.cpp and I2C/SPI
 # are set up at runtime by the imported CubeMX code in Platform/STM32G474VET3,
-# so drop CubeMX's main.c / i2c.c / spi.c / tim.c. Filtering survives CubeMX
+# so drop CubeMX's main.c / i2c.c / spi.c / tim.c / fdcan.c. Filtering survives CubeMX
 # regeneration.
 get_target_property(PROJECT_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
-list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|spi|tim)\\.c$")
+list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|spi|tim|fdcan)\\.c$")
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCES}")
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Platform/STM32G474VET3/Src/startup_init.c
     Platform/STM32G474VET3/Src/i2c.c
     Platform/STM32G474VET3/Src/spi.c
     Platform/STM32G474VET3/Src/tim.c
+    Platform/STM32G474VET3/Src/fdcan.c
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Platform/STM32G474VET3/Inc)
 
