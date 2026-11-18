@@ -1,9 +1,9 @@
 #include "app_main.h"
 
 #include "AdcsTask.h"
-#include "CanTask.h"
 #include "MotorControllerTask.h"
 #include "ReadFromCameraTask.h"
+#include "SpaceCanControllerTask.h"
 #include "UsbSerial.h"
 #include "WriteToFlashTask.h"
 #include "adcs.h"
@@ -63,8 +63,8 @@ void app_main() {
       xQueueCreate(1, sizeof(ADCSsample));
   [[maybe_unused]] static Adcs adcs{PA6, PA7, PA5, PA4};
 
+  createSpaceCanControllerTask();
   //   startGimbalAxes(GimbalAxis::Mode::Correct);
-  //   createCanTask();
   //   createWriteToFlashTask();
   //   createAdcsTask(&adcs, &adcs_queue);
   //   createMotorControllerTask(&adcs, &adcs_queue);

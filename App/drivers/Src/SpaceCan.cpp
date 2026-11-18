@@ -1,6 +1,7 @@
 #include "SpaceCan.h"
 #include "peripheral_map.h"
 #include "pindef.h"
+#include <unordered_map>
 
 // Imported CubeMX code, Platform/STM32G474VET3/Src/fdcan.c
 extern "C" {
@@ -110,8 +111,8 @@ bool SpaceCan::configureFilters(FDCAN_HandleTypeDef *bus) {
   filter.FilterIndex = 2;
   filter.FilterType = FDCAN_FILTER_DUAL; // match FilterID1 or FilterID2
   filter.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-  filter.FilterID1 = static_cast<uint16_t>(0x285);
-  filter.FilterID2 = static_cast<uint16_t>(0x285);
+  filter.FilterID1 = static_cast<uint16_t>(CAN_MSG_ID::REQUEST) + this->node_id;
+  filter.FilterID2 = static_cast<uint16_t>(CAN_MSG_ID::REQUEST) + this->node_id;
   if (HAL_FDCAN_ConfigFilter(bus, &filter) != HAL_OK) {
     return false;
   }
@@ -231,10 +232,7 @@ bool SpaceCan::switchBus() {
 }
 
 uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout) {
-  if (!initialized) {
-    return 1;
-  }
-  return xQueueReceive(this->rxQueue, msg, timeout);
+  return initialized && xQueueReceive(this->rxQueue, msg, timeout) == pdTRUE;
 }
 
 void SpaceCan::handleMessage(const CanMsg *msg) {
@@ -251,8 +249,35 @@ void SpaceCan::handleMessage(const CanMsg *msg) {
   case CAN_MSG_ID::UTC_TIME:
     // TODO: handle UTC time
     break;
-  case CAN_MSG_ID::REQUEST:
-    // TODO: handle request
+  default:
+    break;
+  }
+
+  // Only our own REQUEST carries a service; we send REPLYs, never receive them
+  if (msg->id != static_cast<uint16_t>(CAN_MSG_ID::REQUEST) + node_id ||
+      msg->len < 2) {
+    return;
+  }
+  switch (static_cast<SPACECAN_SERVICE>(msg->data[0] << 8 | msg->data[1])) {
+  case SPACECAN_SERVICE::ENABLE_PERIODIC_HOUSEKEEPING:
+    // TODO: enable periodic housekeeping, reply REP_SUCCESS
+    break;
+  case SPACECAN_SERVICE::DISABLE_PERIODIC_HOUSEKEEPING:
+    // TODO: disable periodic housekeeping, reply REP_SUCCESS
+    break;
+  case SPACECAN_SERVICE::REQUEST_SINGLE_HOUSEKEEPING:
+    // TODO: reply REP_SINGLE_HOUSEKEEPING with the report
+    break;
+  case SPACECAN_SERVICE::PERFORM_FUNCTION:
+    // TODO: PREP_PCB_POWER_OFF and SAFE_SPACECRAFT (function ID in data[2])
+    break;
+  case SPACECAN_SERVICE::CONNECTION_TEST:
+    // TODO: reply REP_CONNECTION_TEST
+    break;
+  case SPACECAN_SERVICE::REQUEST_PARAMETER_REPORT:
+    // TODO: reply REP_PARAMETER_REPORT with the parameters
+    break;
+  default:
     break;
   }
 }
@@ -261,8 +286,8 @@ void SpaceCan::handleRxInterrupt() {
   FDCAN_RxHeaderTypeDef header{};
   CanMsg msg{};
 
-  if (HAL_FDCAN_GetRxMessage(current_bus_, FDCAN_RX_FIFO0, &header, msg.data) !=
-      HAL_OK) {
+  if (HAL_FDCAN_GetRxMessage(current_bus_, FDCAN_RX_FIFO0, &header,
+                             msg.data) != HAL_OK) {
     return;
   }
   msg.id = static_cast<uint16_t>(header.Identifier);

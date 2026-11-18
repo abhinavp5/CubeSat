@@ -3,6 +3,7 @@
 
 #include "FreeRTOS.h"
 #include "queue.h"
+#include <cstdint>
 
 enum class CAN_ID_TYPE {
   OBC = 0x01,
@@ -18,8 +19,8 @@ enum class CAN_MSG_ID : uint16_t {
   SYNC = 0x80,       // Originator: OBC
   SCET_TIME = 0x180, // Originator: OBC
   UTC_TIME = 0x200,  // Originator: OBC
-  REQUEST = 0x285    // Originator : OBC
-  // REPLY  = 0x300 + NODE_ID Originator Responder board
+  REQUEST = 0x280,   // + Node_ID Originator : OBC
+  REPLY = 0x300      // + NODE_ID Originator Responder board
 };
 
 // HAB Requirements Appendix A, Table 4
@@ -34,4 +35,28 @@ enum class HAB_OPERATIONAL_MODE {
   RF_TEST           // radios only, Pentacube state not specified
 };
 
+// Table 7 services: value = service << 8 | subtype, the first two payload
+// bytes of a REQUEST/REPLY, so switch on (data[0] << 8 | data[1])
+enum class SPACECAN_SERVICE : uint16_t {
+  ENABLE_PERIODIC_HOUSEKEEPING = 0x0305,  // 3,5
+  DISABLE_PERIODIC_HOUSEKEEPING = 0x0306, // 3,6
+  REQUEST_SINGLE_HOUSEKEEPING = 0x031B,   // 3,27
+  PERFORM_FUNCTION = 0x0801,              // 8,1, function ID in data[2]
+  CONNECTION_TEST = 0x1101,               // 17,1
+  REQUEST_PARAMETER_REPORT = 0x1401,      // 20,1
+  // Replies
+  REP_SUCCESS = 0x0107,             // 1,7
+  REP_SINGLE_HOUSEKEEPING = 0x0319, // 3,25
+  REP_CONNECTION_TEST = 0x1102,     // 17,2
+  REP_PARAMETER_REPORT = 0x1402     // 20,2
+};
+
+// Table 8 function IDs for PERFORM_FUNCTION
+enum class SPACECAN_FUNCTION : uint8_t {
+  POWER_CYCLE_PCB = 0x01, // EPS only
+  POWER_ON_PCB = 0x02,    // EPS only
+  POWER_OFF_PCB = 0x03,   // EPS only
+  PREP_PCB_POWER_OFF = 0x04,
+  SAFE_SPACECRAFT = 0xFF
+};
 #endif /* SPACE_CAN_CONFIG_H */

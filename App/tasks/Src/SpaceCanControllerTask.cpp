@@ -6,16 +6,24 @@
 
 namespace {
 void spaceCanControllerTask(void *) {
-  SpaceCan space_can = SpaceCan(PD0, PD1, PB12, PB13);
-  space_can.init(1000000);
-  space_can.start();
+  SpaceCan space_can = SpaceCan(PD0, PD1, PB12, PB13, 0x05);
+  if (!space_can.init(1000000)) {
+    vTaskDelete(NULL);
+  };
+  if (space_can.start() != 0) {
+    vTaskDelete(NULL);
+  }
 
   while (1) {
+    // Check if a frame is ready, from the ISR
+    CanMsg msg{};
+    if (space_can.read(&msg, pdMS_TO_TICKS(100))) {
+      space_can.handleMessage(&msg);
+    }
     // Switch from Nominal --> Redundant Bus if a heartbeat is not detected
     if (space_can.get_missed_heartbeat() >= SpaceCan::MAX_MISSED_HEARTBEATS) {
       space_can.switchBus();
     }
-    vTaskDelay(100); // delay for 100ms
   }
   vTaskDelete(NULL);
 }
