@@ -184,7 +184,7 @@ This is not `GimbalAxis::calibrate`. It lives in the `sweep` namespace:
 
 An `AngleTracker` unwraps the 0–4095 count into a continuous angle (a step from 4095 to 1 counts as +2, not −4094) and low-passes velocity over windows of at least 5 ms.
 
-The setpoint starts at the home angle and ramps toward home or home+π at 1 rad/s (180 degrees in about 3 seconds), dwells 1 second, then flips. The LED toggles at each end.
+The setpoint starts at the home angle and ramps toward home or home+π at `kSweepRateRadS` (3.14 rad/s, 180 degrees in about 1 second). Which end it heads for comes from the shared tick count: it flips every `kHalfPeriodTicks` (2 s, counting the move), so both axes swing together even though Y finishes calibrating about 3 s after X. Y may make a partial first move when it joins mid-cycle. The LED toggles each time the direction flips. Keep `kHalfPeriodTicks` longer than the move time (π / `kSweepRateRadS`), or the motor never reaches the full 180 degrees.
 
 The drive is a PD law, not the stepper used by tests 3, 4, and 7:
 

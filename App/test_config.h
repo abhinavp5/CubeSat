@@ -28,6 +28,6 @@
 #define NUCLEO 1
 #define PCB 2
 #define TEST_MODE NUCLEO
-#define GIMBAL_TEST_NUMBER 3
+#define GIMBAL_TEST_NUMBER 5
 
 #endif /* TEST_CONFIG_H */

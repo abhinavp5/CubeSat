@@ -162,10 +162,12 @@ void app_main() {
   led.init();
   // Y waits until X has finished calibrating (~2.5 s) so both motors never
   // pull calibration current at once.
+  // Y's sweep_sign is -1: its encoder counts the opposite way to X's, so
+  // without it the two shafts swing in opposite directions.
   static SweepTestTaskConfig sweep_x{&motorX(), &encoderX(), &led, "Sweep X",
-                                     0};
+                                     0, 1.0f};
   static SweepTestTaskConfig sweep_y{&motorY(), &encoderY(), nullptr,
-                                     "Sweep Y", 3000};
+                                     "Sweep Y", 3000, -1.0f};
   createSweepTestTask(&sweep_x);
   createSweepTestTask(&sweep_y);
 

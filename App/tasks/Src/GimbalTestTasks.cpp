@@ -120,7 +120,7 @@ void openLoopTestTask(void *argument) {
 // per axis. No console: each task prints its progress and failure reason over
 // serial, prefixed with its name. Only the task given an LED (motor X) blinks:
 //   LED solid on     starting up / calibrating (a few seconds)
-//   LED toggles      each time the swing reaches an end
+//   LED toggles      each time the swing changes direction (every 2 s)
 //   1 blink, pause   init/start failed (pins, clocks, encoder wiring, magnet)
 //   2 blinks, pause  shaft did not move in calibration (power, EN, wiring)
 //   3 blinks, pause  shaft moved the wrong distance (pole pairs != 7, encoder)
@@ -143,8 +143,12 @@ constexpr TickType_t kSettleTicks = pdMS_TO_TICKS(600);
 constexpr float kKp = 2.0f;            // volts per rad of error
 constexpr float kKd = 0.06f;           // volts per rad/s, damping
 constexpr float kMaxDriveV = 2.0f;     // cap on Uq in this test
-constexpr float kSweepRateRadS = 1.0f; // setpoint speed: 180 deg in ~3 s
-constexpr TickType_t kDwellTicks = pdMS_TO_TICKS(1000);
+constexpr float kSweepRateRadS = 3.14f; // setpoint speed: 180 deg in ~1 s
+// Time at each end of the swing, counting the move. Every axis picks its end
+// from the shared tick count, so all axes flip direction on the same tick.
+// Keep it longer than the move (pi / kSweepRateRadS, ~1 s) or the motor never
+// reaches the full 180 deg.
+constexpr TickType_t kHalfPeriodTicks = pdMS_TO_TICKS(2000);
 constexpr TickType_t kReadTimeout = pdMS_TO_TICKS(20);
 constexpr TickType_t kVelWindowTicks = pdMS_TO_TICKS(5) > 0 ? pdMS_TO_TICKS(5)
                                                             : 1;
@@ -252,7 +256,7 @@ int calibrate(const char *name, Encoder &enc, ServoMotor &motor, Calib &cal) {
   EncoderSample s{};
 
   // 1. Hold a field at electrical angle 0: the rotor magnet snaps to it
-  motor.setPhaseVoltage(0.0f, kAlignV, 0.0f);
+  motor.setPhaseVoltage(0.0f, kAlignV, 0.0f); //set these differently to calibrate the motors later (later calibration test...)
   vTaskDelay(kSettleTicks);
   if (!freshSample(enc, s)) {
     return 1;
@@ -335,12 +339,9 @@ void sweepTestTask(void *argument) {
   trk.update(s.angle, xTaskGetTickCount());
 
   const float home = trk.unwrapped(); // "0 degrees"
-  float goal = home;                  // home, or home + 180 deg
   float target = home;                // setpoint, ramped toward goal
-  bool far_side = false;
-  bool dwelling = false;
+  bool far_side = false;              // heading for home + 180 deg
   bool lost = false;
-  TickType_t dwell_start = 0;
   TickType_t last_tick = xTaskGetTickCount();
 
   ledSet(c, false); // off = running
@@ -367,6 +368,18 @@ void sweepTestTask(void *argument) {
 
     trk.update(s.angle, now);
 
+    // Pick the end of the swing from the shared clock, not a per-task timer,
+    // so both axes move together however late each finished calibrating
+    //wait for both to finish calibrating and then move together
+    const bool want_far = ((now / kHalfPeriodTicks) & 1u) != 0;
+    if (want_far != far_side) {
+      far_side = want_far;
+      if (c.led) {
+        c.led->toggle(); // changes state each time the swing changes direction
+      }
+    }
+    const float goal = far_side ? home + c.sweep_sign * kPi : home;
+
     // Ramp the setpoint toward the goal at a fixed speed so the motor follows a
     // smooth path instead of jumping 180 degrees at once
     const TickType_t dt_ticks = now - last_tick;
@@ -380,21 +393,6 @@ void sweepTestTask(void *argument) {
         target += copysignf(step, remaining);
       }
       last_tick = now;
-    }
-
-    // Arrived: wait, then swing to the other end
-    if (target == goal) {
-      if (!dwelling) {
-        dwelling = true;
-        dwell_start = now;
-      } else if (now - dwell_start >= kDwellTicks) {
-        far_side = !far_side;
-        goal = far_side ? home + kPi : home;
-        dwelling = false;
-        if (c.led) {
-          c.led->toggle(); // changes state at every end of the swing
-        }
-      }
     }
 
     // PD controller. Positive error = encoder angle must increase.
