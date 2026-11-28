@@ -1,13 +1,15 @@
 #include "adcs.h"
-#include "SpiDriver.h"
 
 Adcs::Adcs(Pin MISO, Pin MOSI, Pin SCLK, Pin CS)
     : spi_(MISO, MOSI, SCLK, CS), intialized_(false) {}
 
 bool Adcs::init(QueueHandle_t &adcs_write_queue) {
   sample_queue_ = adcs_write_queue;
-  intialized_ = spi_.init();
-  return intialized_;
+  if (!spi_.listen(rx_, held_, sizeof(rx_adcs_packet))) {
+    return false;
+  }
+  intialized_ = true;
+  return true;
 }
 
 uint16_t Adcs::calculate_crc16_ccitt(const uint8_t *data, size_t length) const {
@@ -43,16 +45,14 @@ bool Adcs::poll() {
   if (!intialized_) {
     return false;
   }
-  rx_adcs_packet pkt{};
-  uint8_t tx[sizeof(rx_adcs_packet)];
-  for (uint8_t &byte : tx) {
-    byte = 0xFF;
+  spi_.recover();
+  const uint16_t bus_err = spi_.take_errors();
+  if (bus_err != 0) {
+    bad += bus_err;
+    spi_fail += bus_err;
   }
-  if (!spi_.read(tx, reinterpret_cast<uint8_t *>(&pkt),
-                 sizeof(rx_adcs_packet))) {
-    ++bad;
-    ++spi_fail;
-    xQueueReset(sample_queue_);
+  rx_adcs_packet pkt{};
+  if (!spi_.take(reinterpret_cast<uint8_t *>(&pkt))) {
     return false;
   }
   last_raw = pkt;

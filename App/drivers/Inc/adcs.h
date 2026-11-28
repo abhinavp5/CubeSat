@@ -2,10 +2,10 @@
 #define ADCS_H
 
 #include "FreeRTOS.h"
+#include "SpiDriver.h"
 #include "queue.h"
-#include <SpiDriver.h>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 
 // 40-byte little-endian wire frame; natural alignment supplies bytes 2-3 and 37.
 struct rx_adcs_packet {
@@ -31,6 +31,8 @@ class Adcs {
 private:
   SPI spi_;
   bool intialized_;
+  uint8_t rx_[sizeof(rx_adcs_packet)]{};
+  uint8_t held_[sizeof(rx_adcs_packet)]{};
 
   // Length-1 mailbox: producer overwrites, consumers peek. Keeps the latest
   // attitude instead of a backlog of stale ones.
@@ -39,6 +41,7 @@ private:
   bool _validate_adcs_frame(const rx_adcs_packet &packet);
 
 public:
+  // This board is the SPI slave. The ADCS master clocks one 40-byte frame
   Adcs(Pin MISO, Pin MOSI, Pin SCLK, Pin CS);
   uint16_t calculate_crc16_ccitt(const uint8_t *data, size_t length) const;
   bool init(QueueHandle_t &adcs_write_queue);
