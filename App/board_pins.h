@@ -33,11 +33,20 @@
 #define INA226_SCL PC8
 #define STATUS_LED PE10
 // W25Q128 SPI NOR flash on SPI1 (all AF5). PA4 is SPI1_NSS, driven as a GPIO.
-// Same SPI1 pins as the ADCS link, so they can't share a build.
 #define FLASH_MISO PB4
 #define FLASH_MOSI PB5
 #define FLASH_SCK PA5
 #define FLASH_CS PA4
+// Pentacube ADCS board is the SPI master, we are the slave (SPI4, all AF5)
+#define ADCS_MISO PE5
+#define ADCS_MOSI PE6
+#define ADCS_SCK PE2
+#define ADCS_CS PE3
+// CM4 is the SPI master, we are the slave (SPI2). PD15 NSS is AF6.
+#define CM4_MISO PB14
+#define CM4_MOSI PB15
+#define CM4_SCK PF9
+#define CM4_CS PD15
 
 #else
 // NUCLEO-G474RE bench setup.
@@ -66,18 +75,17 @@
 #define FLASH_MOSI PB5
 #define FLASH_SCK PA5
 #define FLASH_CS PA4
-#endif
-
-// Pentacube SPI slave ADCS SPI master
+// ADCS from the F446 bridge on SPI1. Shares PA4/PA5 with the flash, so the
+// two can't share a Nucleo build.
 #define ADCS_MISO PA6
 #define ADCS_MOSI PA7
 #define ADCS_SCK PA5
 #define ADCS_CS PA4
-
-// CM4 SPI master,
+// CM4 on SPI2. The LQFP64 has no PF9/PD15; PB12 NSS is AF5 like SCK.
 #define CM4_MISO PB14
 #define CM4_MOSI PB15
-#define CM4_SCK PF9
-#define CM4_CS PD15
+#define CM4_SCK PB13
+#define CM4_CS PB12
+#endif
 
 #endif /* BOARD_PINS_H */

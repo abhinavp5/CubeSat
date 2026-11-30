@@ -26,6 +26,9 @@
 //              delete, wipe). Pull files to the PC with tools/flash_dump.py
 //  11  Test 11: SPI2 JPEG from the CM4 (STM32 slave). On NUCLEO the image is
 //              also forwarded on the ST-LINK UART for tests/recieve_uart32_binary.py
+//  12  Test 12: CM4 JPEGs over SPI2 saved to flash as imgNNNN.jpg (flight
+//              camera + flash tasks). Send with CM4SpiImageCode.py; list and
+//              pull the files with test 10
 // Serial terminal: the ST-LINK virtual COM port, 115200 baud. Type h + Enter
 // for the commands of the current test.
 

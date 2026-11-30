@@ -91,7 +91,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Bench tests live in tests/ and stay out of a flight image. Reconfigure to
 # switch: cmake --preset Debug -DGIMBAL_TEST_NUMBER=6
 set(GIMBAL_TEST_NUMBER 0 CACHE STRING
-    "0 = flight. 1-7, 9, 10 = one bench test (list in App/test_config.h)")
+    "0 = flight. 1-7, 9-12 = one bench test (list in App/test_config.h)")
 if(NOT GIMBAL_TEST_NUMBER MATCHES "^[0-9]+$")
     message(FATAL_ERROR
         "GIMBAL_TEST_NUMBER must be an integer, got '${GIMBAL_TEST_NUMBER}'")
@@ -103,6 +103,10 @@ if(NOT GIMBAL_TEST_NUMBER EQUAL 0)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/GimbalTestTasks.cpp
     )
     target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE tests)
+    if(GIMBAL_TEST_NUMBER EQUAL 11)
+        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageTransferTest/Spi2TestRev.cpp)
+    endif()
 endif()
 
 # TinyUSB (git submodule): device stack + CDC class + STM32 FS driver only.

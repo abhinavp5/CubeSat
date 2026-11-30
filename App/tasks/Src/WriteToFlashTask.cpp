@@ -8,32 +8,90 @@
 #include <string.h>
 
 namespace {
-// Set by the console task once littlefs is up
+// Set once littlefs is up (by the image writer, or by the test 10 console)
 bool mounted = false;
 
-// Appends one line to log.txt through littlefs, then exits. Each boot adds a
-// line, so `c log.txt` in the console shows the file surviving resets. (A raw
-// flash.write at 0 would land on the littlefs superblock and break the FS.)
-void writeToFlashTask(void *) {
-  while (!mounted) {
-    vTaskDelay(pdMS_TO_TICKS(100));
-  }
-  static FlashFile log; // own cache: the console task uses `file`
-  char line[48];
-  const int n = snprintf(line, sizeof line, "Hello, World! tick %lu\n",
-                         static_cast<unsigned long>(xTaskGetTickCount()));
-  int err = flash_file_open(log, "log.txt",
-                            LFS_O_WRONLY | LFS_O_CREAT | LFS_O_APPEND);
-  if (err >= 0) {
-    err = lfs_file_write(&flash_fs(), &log.file, line, n);
-    const int close_err = lfs_file_close(&flash_fs(), &log.file);
-    if (err >= 0) {
-      err = close_err;
+// ---- Image writer: JPEGs from ReadFromCameraTask (ImageLink.h) ----
+
+struct WriterArgs {
+  W25Q128 *flash;
+  ImageLink *link;
+};
+
+// Images are written here and renamed to imgNNNN.jpg only once the CRC has
+// passed, so a reset or a bad transfer never leaves a broken .jpg behind.
+constexpr const char *kTmpImage = "img.tmp";
+
+// Next imgNNNN.jpg not on flash. Carries on from the last one used, so only
+// the first call walks past the files already there.
+void nextImageName(char (&name)[16]) {
+  static unsigned index = 0;
+  lfs_info info;
+  for (;; ++index) {
+    snprintf(name, sizeof name, "img%04u.jpg", index);
+    if (lfs_stat(&flash_fs(), name, &info) < 0) {
+      return;
     }
   }
-  printf(err < 0 ? "log.txt write failed (%d)\n" : "appended to log.txt (%d)\n",
-         err);
-  vTaskDelete(nullptr);
+}
+
+void writeToFlashTask(void *arg) {
+  const WriterArgs &args = *static_cast<WriterArgs *>(arg);
+  mounted = args.flash->init() && flash_fs_mount(*args.flash);
+  printf("image flash %s\n", mounted ? "mounted" : "mount FAILED");
+
+  static FlashFile img; // own cache: the console task uses `file`
+  static ImageMsg msg;
+  bool open = false;
+  int err = 0; // first error of the current image
+  while (1) {
+    if (xQueueReceive(args.link->chunks, &msg, portMAX_DELAY) != pdTRUE) {
+      continue;
+    }
+    if (msg.kind == ImageMsg::Start) {
+      if (open) { // previous image never got its End
+        lfs_file_close(&flash_fs(), &img.file);
+        lfs_remove(&flash_fs(), kTmpImage);
+      }
+      err = mounted ? flash_file_open(img, kTmpImage,
+                                      LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC)
+                    : LFS_ERR_IO;
+      open = err >= 0;
+    } else if (msg.kind == ImageMsg::Data) {
+      if (open && err >= 0) {
+        const lfs_ssize_t n =
+            lfs_file_write(&flash_fs(), &img.file, msg.data, msg.len);
+        if (n < 0) {
+          err = n; // LFS_ERR_NOSPC when full: the image fails, CM4 keeps it
+        }
+      }
+    } else { // End
+      bool saved = false;
+      char name[16] = "";
+      if (open) {
+        const int close_err = lfs_file_close(&flash_fs(), &img.file);
+        open = false;
+        if (err >= 0) {
+          err = close_err;
+        }
+        if (msg.ok && err >= 0) {
+          nextImageName(name);
+          err = lfs_rename(&flash_fs(), kTmpImage, name);
+          saved = err >= 0;
+        }
+        if (!saved) {
+          lfs_remove(&flash_fs(), kTmpImage);
+        }
+      }
+      xQueueOverwrite(args.link->saved, &saved);
+      if (saved) {
+        printf("saved %s\n", name);
+      } else {
+        printf("image dropped (%s, lfs %d)\n", msg.ok ? "flash" : "transfer",
+               err);
+      }
+    }
+  }
 }
 
 // ---- Test 10: flash console ----
@@ -297,10 +355,12 @@ void flashConsoleTask(void *argument) {
 }
 } // namespace
 
-TaskHandle_t createWriteToFlashTask() {
+TaskHandle_t createWriteToFlashTask(W25Q128 *flash, ImageLink *link) {
+  static WriterArgs args;
+  args = {flash, link};
   TaskHandle_t handle = nullptr;
   // 1024 words: littlefs needs far more than tasks::STACK_SIZE
-  xTaskCreate(writeToFlashTask, "Write to Flash Task", 1024, nullptr,
+  xTaskCreate(writeToFlashTask, "Write to Flash Task", 1024, &args,
               tasks::DEFAULT_PRIORITY, &handle);
   return handle;
 }

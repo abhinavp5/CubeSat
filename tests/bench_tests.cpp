@@ -5,6 +5,7 @@
 #include "GimbalShared.h"
 #include "GimbalTestTasks.h"
 #include "MotorControllerTask.h"
+#include "ReadFromCameraTask.h"
 #include "WriteToFlashTask.h"
 #include "adcs.h"
 #include "board_pins.h"
@@ -181,12 +182,20 @@ void run_bench_test() {
   // ---- Test 10: W25Q128 flash + littlefs console ----
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
   createFlashConsoleTask(&flash);
-  createWriteToFlashTask();
 
 #elif GIMBAL_TEST_NUMBER == 11
   // ---- Test 11: SPI2 JPEG from the CM4 (slave). UART dump is inside the task ----
   void createSpi2ImageTestTask();
   createSpi2ImageTestTask();
+
+#elif GIMBAL_TEST_NUMBER == 12
+  // ---- Test 12: CM4 JPEGs over SPI2 saved to flash as imgNNNN.jpg ----
+  // Flight's camera + flash tasks without the rest. Check the files with
+  // test 10 afterwards (they survive reflashing).
+  static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
+  ImageLink *images = image_link();
+  createReadFromCameraTask(images);
+  createWriteToFlashTask(&flash, images);
 
 #else
   printf("bench test %d is not implemented\n", GIMBAL_TEST_NUMBER);

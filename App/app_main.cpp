@@ -8,6 +8,7 @@
 #include "WriteToFlashTask.h"
 #include "adcs.h"
 #include "gimbal_hw.h"
+#include "board_pins.h"
 #include "pindef.h"
 #include "test_config.h"
 
@@ -61,13 +62,15 @@ void app_main() {
   // static: tasks read these after app_main returns
   [[maybe_unused]] static QueueHandle_t adcs_queue =
       xQueueCreate(1, sizeof(ADCSsample));
-  [[maybe_unused]] static Adcs adcs{PA6, PA7, PA5, PA4};
+  [[maybe_unused]] static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
 
   createSpaceCanControllerTask();
-  //   startGimbalAxes(GimbalAxis::Mode::Correct);
-  //   createWriteToFlashTask();
-  //   createAdcsTask(&adcs, &adcs_queue);
-  //   createMotorControllerTask(&adcs, &adcs_queue);
-  //   createReadFromCameraTask();
+  createAdcsTask(&adcs, &adcs_queue);
+  startGimbalAxes(GimbalAxis::Mode::Correct);
+  createMotorControllerTask(&adcs, &adcs_queue);
+  static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
+  ImageLink *images = image_link();
+  createReadFromCameraTask(images);
+  createWriteToFlashTask(&flash, images);
 #endif
 }

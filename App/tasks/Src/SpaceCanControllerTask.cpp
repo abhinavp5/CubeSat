@@ -6,7 +6,7 @@
 
 namespace {
 void spaceCanControllerTask(void *) {
-  SpaceCan space_can = SpaceCan(PD0, PD1, PB12, PB13, 0x05);
+  SpaceCan space_can = SpaceCan(PD0, PD1, PB12, PB13);
   if (!space_can.init(1000000)) {
     vTaskDelete(NULL);
   };
