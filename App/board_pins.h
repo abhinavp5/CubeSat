@@ -33,7 +33,7 @@
 #define INA226_SCL PC8
 #define STATUS_LED PE10
 // W25Q128 SPI NOR flash on SPI1 (all AF5). PA4 is SPI1_NSS, driven as a GPIO.
-// Same SPI1 pins as the ADCS link (tests 6/7), so they can't share a build.
+// Same SPI1 pins as the ADCS link, so they can't share a build.
 #define FLASH_MISO PB4
 #define FLASH_MOSI PB5
 #define FLASH_SCK PA5
@@ -67,5 +67,17 @@
 #define FLASH_SCK PA5
 #define FLASH_CS PA4
 #endif
+
+// Pentacube SPI slave ADCS SPI master
+#define ADCS_MISO PA6
+#define ADCS_MOSI PA7
+#define ADCS_SCK PA5
+#define ADCS_CS PA4
+
+// CM4 SPI master,
+#define CM4_MISO PB14
+#define CM4_MOSI PB15
+#define CM4_SCK PF9
+#define CM4_CS PD15
 
 #endif /* BOARD_PINS_H */
