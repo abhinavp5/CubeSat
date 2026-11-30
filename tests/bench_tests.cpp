@@ -67,7 +67,7 @@ void run_bench_test() {
   // ---- Test 6: ADCS SPI only. Polls the F446 bridge every 10 ms ----
   // A2/D13/D12/D11 = PA4 CS, PA5 SCK, PA6 MISO, PA7 MOSI. No LD2: PA5 is SCK.
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  static Adcs adcs{PA6, PA7, PA5, PA4};
+  static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
   createAdcsTask(&adcs, &adcs_queue);
   // ponytail: prints from the default task; floats as x1000 ints because
   // nano.specs has no %f.
@@ -107,7 +107,7 @@ void run_bench_test() {
   // ADCS attitude -> MotorControllerTask -> gimbal::target_rad (-roll, -pitch)
   // -> each motor's field. The rotor follows the field like a stepper.
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
-  static Adcs adcs{PA6, PA7, PA5, PA4};
+  static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
   createAdcsTask(&adcs, &adcs_queue);
   createMotorControllerTask(&adcs, &adcs_queue);
 
@@ -182,6 +182,11 @@ void run_bench_test() {
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
   createFlashConsoleTask(&flash);
   createWriteToFlashTask();
+
+#elif GIMBAL_TEST_NUMBER == 11
+  // ---- Test 11: SPI2 JPEG from the CM4 (slave). UART dump is inside the task ----
+  void createSpi2ImageTestTask();
+  createSpi2ImageTestTask();
 
 #else
   printf("bench test %d is not implemented\n", GIMBAL_TEST_NUMBER);

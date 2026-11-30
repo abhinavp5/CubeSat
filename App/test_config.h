@@ -16,7 +16,7 @@
 //   4  Test 4: closed loop. Moves each axis to an angle you type
 //   5  Test 5: sweep. Motor X swings 0 <-> 180 deg on its own, no serial
 //              needed; the LED shows status (see GimbalTestTasks.cpp)
-//   6  Test 6: ADCS SPI only. Polls the F446 bridge, prints 1 Hz over serial
+//   6  Test 6: ADCS SPI slave only. Takes frames the master clocks, prints 1 Hz
 //   7  Test 7: cube reaction. ADCS roll/pitch drive the motors open loop
 //              (no encoders), +/-45 deg
 //   8  Test 8: cube reaction, closed loop. ADCS roll/pitch drive the motors
@@ -24,6 +24,8 @@
 //   9  Test 9: INA226 power monitor on I2C3, prints V/I/P at 1 Hz
 //  10  Test 10: W25Q128 flash + littlefs console on SPI1 (list, write, dump,
 //              delete, wipe). Pull files to the PC with tools/flash_dump.py
+//  11  Test 11: SPI2 JPEG from the CM4 (STM32 slave). On NUCLEO the image is
+//              also forwarded on the ST-LINK UART for tests/recieve_uart32_binary.py
 // Serial terminal: the ST-LINK virtual COM port, 115200 baud. Type h + Enter
 // for the commands of the current test.
 
