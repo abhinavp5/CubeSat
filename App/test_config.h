@@ -19,6 +19,9 @@
 //   9  Test 9: INA226 power monitor on I2C3, prints V/I/P at 1 Hz
 //  10  Test 10: W25Q128 flash + littlefs console on SPI1 (list, write, dump,
 //              delete, wipe). Pull files to the PC with tools/flash_dump.py
+//  11  Test 11: 1-axis gimbal control loop. Both motors move together by the
+//              same offset from fixed home angles (no calibration at boot).
+//              Fill in the constants at the top of GimbalControlTask.cpp
 // Serial terminal: the ST-LINK virtual COM port, 115200 baud. Type h + Enter
 // for the commands of the current test.
 

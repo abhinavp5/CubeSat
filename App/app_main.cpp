@@ -7,6 +7,7 @@
 #include "GPIODriver.h"
 #include "GimbalAxis.h"
 #include "GimbalAxisTask.h"
+#include "GimbalControlTask.h"
 #include "GimbalShared.h"
 #include "GimbalTestTasks.h"
 #include "HousekeepingTask.h"
@@ -291,6 +292,20 @@ void app_main() {
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
   createFlashConsoleTask(&flash);
   createWriteToFlashTask();
+
+#elif GIMBAL_TEST_NUMBER == 11
+  // ---- Test 11: 1-axis gimbal control loop (both motors on one shaft) ----
+  // No calibration at boot: fill in the constants at the top of
+  // App/tasks/Src/GimbalControlTask.cpp (its setup mode measures them).
+  // Init here, before the tasks run, so no two tasks claim pins at once.
+  report("Motor X init", motorX().init());
+  report("Encoder X init", encoderX().init());
+  report("Motor Y init", motorY().init());
+  report("Encoder Y init", encoderY().init());
+  // adcs = nullptr: manual (`t <deg>`) only until the ADCS link is on the PCB
+  static GimbalControlConfig gimbal_ctl{&motorX(), &encoderX(), &motorY(),
+                                        &encoderY(), nullptr};
+  createGimbalControlTasks(&gimbal_ctl);
 
 #else
   // ---- Flight ----

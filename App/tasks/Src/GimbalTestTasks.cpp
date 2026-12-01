@@ -82,7 +82,7 @@ void encoderTestTask(void *argument) {
     st.enc_status.store(s.status);
     st.magnet_ok.store(s.magnet_ok);
     st.samples.fetch_add(1);
-    vTaskDelay(pdMS_TO_TICKS(5)); // 200 Hz is plenty for printing
+    vTaskDelay(pdMS_TO_TICKS(30)); // 200 Hz is plenty for printing
   }
 }
 
