@@ -23,7 +23,7 @@ namespace gimbal_ctl {
 // 26 deg of shaft motion each), then prints both encoder angles while you
 // move the gimbal by hand. Copy the printed numbers into kX / kY below, then
 // set this to false to run the control loop.
-constexpr bool kSetupMode = true;
+constexpr bool kSetupMode = false;
 
 constexpr float kNotSet = -1000.0f; // the loop refuses to run while any is unset
 
@@ -36,11 +36,11 @@ struct MotorSettings {
 };
 
 //                         name  home_deg  sign  dir  elec_offset
-constexpr MotorSettings kX{"X", kNotSet, +1, 0, kNotSet};
-constexpr MotorSettings kY{"Y", kNotSet, -1, 0, kNotSet};
+constexpr MotorSettings kX{"X", 94.8f, +1, 1, 2.0693f};
+constexpr MotorSettings kY{"Y", 91.1f, -1, 1, 0.7271f};
 
 // Limits and tuning (Test 5's gains as a start; tune on the bench)
-constexpr float kMaxOffsetDeg = 45.0f;  // never command beyond home +/- this
+constexpr float kMaxOffsetDeg = 45.0f;  // never command beyond home +/- this --> 90 degrees of motion per motor --> can change this later
 constexpr float kRateDegS = 60.0f;      // setpoint speed
 constexpr float kMaxDisagreeDeg = 5.0f; // X and Y encoders must agree within
 constexpr float kKp = 2.0f;             // volts per rad of error
@@ -49,21 +49,32 @@ constexpr float kMaxDriveV = 2.0f;      // per motor
 constexpr bool kAutoStart = true;       // false: wait for `g` on the console
 constexpr bool kUseAdcsInput = false;   // true: offsetFromInput() sets the offset
 
+// true:  real gimbal. Both motors on one shaft: one loop on encoder X drives
+//        both, and encoder Y must agree within kMaxDisagreeDeg.
+// false: bench. Motors NOT connected: each motor follows the same offset on
+//        its own encoder, and there is no X/Y agreement check.
+constexpr bool kSharedShaft = false;
+
 // =============================================================================
 //  INPUT FROM THE ADCS (fill in readInput and offsetFromInput)
 // =============================================================================
 
+//struct containing ADCS data that is the input to the gimbal 
 struct GimbalInput {
-  bool valid = false;
-  uint32_t timestamp_ms = 0; // ADCS time of the sample
-  float roll_deg = 0.0f;
-  float pitch_deg = 0.0f;
-  float yaw_deg = 0.0f;
+  bool valid = false; //false if there is no ADCS data; true when it holds a real reading
+  uint32_t timestamp_ms = 0; // ADCS time of the sample --> used by the control loop to spot a new sample 
+  float roll_deg = 0.0f; //rotation abt the board's x axis 
+  float pitch_deg = 0.0f; //rotation abt the y-axis 
+  float yaw_deg = 0.0f; //rotation abt the z-axis
 };
 
+//converts ADCS quaternion attitute data (describing 3D rotation) output to degrees 
 void quatToEuler(const float q[4], GimbalInput &in) {
   // ASSUMES q = {w, x, y, z}. Confirm the order with the ADCS team.
-  const float w = q[0], x = q[1], y = q[2], z = q[3];
+  const float w = q[0], 
+              x = q[1], 
+              y = q[2], 
+              z = q[3];
   const float kDeg = 57.2957795f;
   float sp = 2.0f * (w * y - z * x);
   sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
@@ -93,18 +104,18 @@ bool readInput(Adcs *adcs, GimbalInput &in) {
 // move, return false to leave the gimbal where it is. Both motors always move
 // together; the result is clamped to +/-kMaxOffsetDeg.
 bool offsetFromInput(const GimbalInput &in, float &offset_deg) {
-  // Example: small tilt, do nothing
-  if (fabsf(in.pitch_deg) < 2.0f) {
+  // The ADCS is fixed to the satellite body, so cancel the body's tilt:
+  // body tilts +10 deg, gimbal goes -10 deg. Beyond +/-kMaxOffsetDeg the
+  // gimbal stops at the limit.
+  const float wanted = -in.pitch_deg;
+
+  // Ignore changes smaller than this so sensor noise doesn't make it jitter
+  constexpr float kChangeDeadbandDeg = 0.5f;
+  if (fabsf(wanted - offset_deg) < kChangeDeadbandDeg) {
     return false;
   }
-  // Example: a range maps to an absolute angle (cancel the tilt)
-  if (in.pitch_deg >= 2.0f && in.pitch_deg <= 30.0f) {
-    offset_deg = -in.pitch_deg;
-    return true;
-  }
-  // Example: a range nudges from the current command, one step per sample
-  // if (in.pitch_deg > 30.0f) { offset_deg -= 1.0f; return true; }
-  return false;
+  offset_deg = wanted;
+  return true;
 }
 
 // =============================================================================
@@ -120,10 +131,20 @@ constexpr int kPolePairs = 7;                    // 2804
 constexpr float kSetupVolts = 2.0f;              // setup field (same as Test 5)
 constexpr TickType_t kStaleTicks = pdMS_TO_TICKS(50);
 constexpr TickType_t kVelWindowTicks = pdMS_TO_TICKS(5);
+// Control loop period: 2 ms = 500 Hz. The CPU runs at 16 MHz (HSI, no PLL),
+// and 1 kHz plus two encoder streams left the console no CPU time.
+constexpr TickType_t kLoopTicks = 2;
 
+// Loops instead of fmodf: fmodf is slow at 16 MHz, and inputs here are only a
+// few turns out of range
 float wrap2Pi(float x) {
-  x = fmodf(x, kTwoPi);
-  return x < 0.0f ? x + kTwoPi : x;
+  while (x >= kTwoPi) {
+    x -= kTwoPi;
+  }
+  while (x < 0.0f) {
+    x += kTwoPi;
+  }
+  return x;
 }
 float wrapPi(float x) { return wrap2Pi(x + kPi) - kPi; }
 float clampf(float v, float lo, float hi) {
@@ -182,6 +203,10 @@ void encoderReaderTask(void *arg) {
     f.magnet_ok.store(s.magnet_ok);
     f.tick.store(s.tick);
     f.frames.fetch_add(1);
+    // Wake at most once per ms. The stream keeps running meanwhile; waking on
+    // every frame (~1300/s per encoder) left the 16 MHz CPU no time for the
+    // console.
+    vTaskDelay(1);
   }
 }
 
@@ -344,8 +369,9 @@ void controlTask(void *arg) {
 
   bool armed = kAutoStart;
   bool active = false; // motors powered
-  float target = 0.0f; // rad, ramped toward the command
-  float vel = 0.0f, vel_pos = 0.0f;
+  // Per motor. With kSharedShaft both use encoder X, so both entries match.
+  float target[2] = {0.0f, 0.0f}; // rad, ramped toward the command
+  float vel[2] = {0.0f, 0.0f}, vel_pos[2] = {0.0f, 0.0f};
   TickType_t vel_tick = 0;
   uint32_t last_input_ts = 0;
   TickType_t last_wake = xTaskGetTickCount();
@@ -361,7 +387,7 @@ void controlTask(void *arg) {
   };
 
   for (;;) {
-    vTaskDelayUntil(&last_wake, 1); // 1 kHz
+    vTaskDelayUntil(&last_wake, kLoopTicks);
     const TickType_t now = xTaskGetTickCount();
 
     // Where each encoder says the gimbal is, as an offset from home
@@ -386,21 +412,26 @@ void controlTask(void *arg) {
       powerOff(kPaused, "waiting for both encoders"); // resumes by itself
       continue;
     }
-    if (fabsf(wrapPi(pos[0] - pos[1])) > kMaxDisagreeDeg * kDegToRad) {
+    if (kSharedShaft &&
+        fabsf(wrapPi(pos[0] - pos[1])) > kMaxDisagreeDeg * kDegToRad) {
       armed = false; // latched: needs `g`
       powerOff(kFault, "X and Y encoders disagree (check home_deg / sign)");
       continue;
     }
 
-    const float p = pos[0]; // encoder X is the reference; Y is the check
+    // Shared shaft: encoder X is the reference for both (Y is the check).
+    // Bench: each motor uses its own encoder.
+    const float p[2] = {pos[0], kSharedShaft ? pos[0] : pos[1]};
     if (!active) {
-      // Start from where the gimbal is, so powering on never jumps
+      // Start from where each motor is, so powering on never jumps
       motor[0]->enable();
       motor[1]->enable();
       active = true;
-      target = p;
-      vel = 0.0f;
-      vel_pos = p;
+      for (int i = 0; i < 2; ++i) {
+        target[i] = p[i];
+        vel[i] = 0.0f;
+        vel_pos[i] = p[i];
+      }
       vel_tick = now;
       st_state.store(kRunning);
       st_reason.store("");
@@ -420,21 +451,25 @@ void controlTask(void *arg) {
     // Ramp the setpoint toward the command
     const float goal =
         clampf(cmd_offset_deg.load(), -kMaxOffsetDeg, kMaxOffsetDeg) * kDegToRad;
-    const float step = kRateDegS * kDegToRad / configTICK_RATE_HZ;
-    target += clampf(goal - target, -step, step);
-    st_target_deg.store(target * kRadToDeg);
+    const float step = kRateDegS * kDegToRad * kLoopTicks / configTICK_RATE_HZ;
+    for (int i = 0; i < 2; ++i) {
+      target[i] += clampf(goal - target[i], -step, step);
+    }
+    st_target_deg.store(target[0] * kRadToDeg);
 
     // Velocity over >= 5 ms windows, lightly filtered
     if (now - vel_tick >= kVelWindowTicks) {
-      const float v = (p - vel_pos) * configTICK_RATE_HZ / (now - vel_tick);
-      vel += 0.5f * (v - vel);
-      vel_pos = p;
+      for (int i = 0; i < 2; ++i) {
+        const float v = (p[i] - vel_pos[i]) * configTICK_RATE_HZ / (now - vel_tick);
+        vel[i] += 0.5f * (v - vel[i]);
+        vel_pos[i] = p[i];
+      }
       vel_tick = now;
     }
 
-    // One PD law, one torque, sent to both motors
-    const float torque = kKp * (target - p) - kKd * vel;
+    // PD law per motor. Shared shaft: both get the same torque from encoder X.
     for (int i = 0; i < 2; ++i) {
+      const float torque = kKp * (target[i] - p[i]) - kKd * vel[i];
       const MotorSettings &m = *set[i];
       const float uq =
           clampf(static_cast<float>(m.dir * m.sign) * torque, -kMaxDriveV, kMaxDriveV);
@@ -501,10 +536,13 @@ void consoleTask(void *) {
       next_print = now + pdMS_TO_TICKS(500);
       const uint8_t s = st_state.load();
       const float px = st_pos_deg[0].load(), py = st_pos_deg[1].load();
-      printf("%s  cmd %s  target %s  X %s  Y %s deg  %s\n",
+      printf("%s  cmd %s  target %s  X %s  Y %s deg",
              kStateName[s < 4 ? s : 3], fmt(b1, sizeof b1, cmd_offset_deg.load()),
              fmt(b2, sizeof b2, st_target_deg.load()), fmt(b3, sizeof b3, px),
-             fmt(b4, sizeof b4, py), st_reason.load());
+             fmt(b4, sizeof b4, py));
+      // Raw encoder angles: what home_deg is compared against
+      printf("  (raw X %s  Y %s)  %s\n", fmt(b1, sizeof b1, angleRad(0) * kRadToDeg),
+             fmt(b2, sizeof b2, angleRad(1) * kRadToDeg), st_reason.load());
     }
   }
 }

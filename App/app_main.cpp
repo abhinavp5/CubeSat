@@ -108,6 +108,18 @@ void app_main() {
   usb_serial_wait_connected(pdMS_TO_TICKS(5000));
 #endif
 
+  // Why the chip last reset. BOR = supply dropped (also set at power-up);
+  // PIN only = the reset pin (button, ST-LINK, or noise on NRST); SOFTWARE =
+  // flashing or a software reset; WATCHDOG = a watchdog fired.
+  printf("\nReset cause:%s%s%s%s%s%s\n",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_BORRST) ? " BOR(supply)" : "",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_PINRST) ? " PIN" : "",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST) ? " SOFTWARE" : "",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) ? " WATCHDOG" : "",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST) ? " LOW-POWER" : "",
+         __HAL_RCC_GET_FLAG(RCC_FLAG_OBLRST) ? " OPTION-BYTES" : "");
+  __HAL_RCC_CLEAR_RESET_FLAGS();
+
 #if GIMBAL_TEST_NUMBER == 1
   // ---- Test 1: LED blink. Proves the firmware, clocks and FreeRTOS run ----
   static GPIO led{STATUS_LED, GPIO::Mode::Output};

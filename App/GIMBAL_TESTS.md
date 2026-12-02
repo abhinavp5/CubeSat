@@ -258,6 +258,8 @@ Nothing calibrates at boot. Each motor has fixed settings: `home_deg` (its encod
 1. **Setup mode** (`kSetupMode = true`, the default). Measures `dir` and `elec_offset` for X with Y unpowered, then for Y with X unpowered. Each turns the shaft about 26 degrees. Then both motors are off and it prints both encoder angles twice a second. Move the gimbal to home and read `home_deg`; type `r`, tilt it the positive way, and it prints `kY.sign`. Both "moved" numbers should match; if they don't, fix the encoders first. The offsets only change if a motor, magnet, or encoder is remounted.
 2. **Run** (`kSetupMode = false`). One task reads both encoders and runs one PD loop on encoder X's offset. The single torque goes to both motors, each turned into its own field angle with its own `dir`/`elec_offset`. It starts holding wherever the gimbal is and ramps to the command at 60 deg/s. Console: `t <deg>`, `s` (stop), `g` (go), `q`, `h`.
 
+`kSharedShaft`: `true` for the real gimbal (as above). `false` for the bench, with the two motors not connected: each motor runs the same PD law on its own encoder toward the same offset from its own home, and there is no X/Y agreement check.
+
 Safety: the command is clamped to ±`kMaxOffsetDeg`. Both motors go off while either encoder is silent or reports no magnet, and resume on their own. If X and Y disagree by more than `kMaxDisagreeDeg`, both go off and stay off until `g`. It refuses to run while any setting is unfilled.
 
 ADCS input: set `kUseAdcsInput = true`, fill in `readInput()` (quaternion order) and `offsetFromInput()` (your if/range rules), and give the config an `Adcs` started with `createAdcsTask`. `offsetFromInput` runs once per new ADCS sample.
