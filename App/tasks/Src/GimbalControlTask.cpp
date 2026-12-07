@@ -36,16 +36,25 @@ struct MotorSettings {
 };
 
 //                         name  home_deg  sign  dir  elec_offset
-constexpr MotorSettings kX{"X", 94.8f, +1, 1, 2.0693f};
-constexpr MotorSettings kY{"Y", 91.1f, -1, 1, 0.7271f};
+constexpr MotorSettings kX{"X", 147.4f, +1, 1, 2.0693f};
+constexpr MotorSettings kY{"Y", 336.9f, -1, 1, 0.7271f};
 
 // Limits and tuning (Test 5's gains as a start; tune on the bench)
-constexpr float kMaxOffsetDeg = 45.0f;  // never command beyond home +/- this --> 90 degrees of motion per motor --> can change this later
+constexpr float kMaxOffsetDeg = 90.0f;  // never command beyond home +/- this 
 constexpr float kRateDegS = 60.0f;      // setpoint speed
 constexpr float kMaxDisagreeDeg = 5.0f; // X and Y encoders must agree within
-constexpr float kKp = 2.0f;             // volts per rad of error
+constexpr float kKp = 4.0f;             // volts per rad of error
 constexpr float kKd = 0.06f;            // volts per rad/s (damping)
 constexpr float kMaxDriveV = 2.0f;      // per motor
+
+// Settled trim (Test 4's Correct mode): once the setpoint has arrived, a miss
+// bigger than kTrimDeadbandDeg slowly shifts where each motor aims until it
+// stops on target. Fixes stopping a few degrees short (cogging, friction).
+// Capped at kMaxTrimDeg; any new command (> 1 deg change) resets it.
+constexpr bool kUseTrim = true;
+constexpr float kTrimDeadbandDeg = 0.3f; // misses smaller than this are fine
+constexpr float kTrimRate = 2.0f;        // fraction of the miss added per second
+constexpr float kMaxTrimDeg = 5.0f;      // max aim shift
 constexpr bool kAutoStart = true;       // false: wait for `g` on the console
 constexpr bool kUseAdcsInput = false;   // true: offsetFromInput() sets the offset
 
@@ -372,6 +381,8 @@ void controlTask(void *arg) {
   // Per motor. With kSharedShaft both use encoder X, so both entries match.
   float target[2] = {0.0f, 0.0f}; // rad, ramped toward the command
   float vel[2] = {0.0f, 0.0f}, vel_pos[2] = {0.0f, 0.0f};
+  float trim[2] = {0.0f, 0.0f}; // rad, settled trim per motor
+  float trim_goal = 0.0f;       // the command the trim was learned for
   TickType_t vel_tick = 0;
   uint32_t last_input_ts = 0;
   TickType_t last_wake = xTaskGetTickCount();
@@ -431,6 +442,7 @@ void controlTask(void *arg) {
         target[i] = p[i];
         vel[i] = 0.0f;
         vel_pos[i] = p[i];
+        trim[i] = 0.0f;
       }
       vel_tick = now;
       st_state.store(kRunning);
@@ -467,9 +479,27 @@ void controlTask(void *arg) {
       vel_tick = now;
     }
 
+    // Settled trim: a new command forgets the old trim; once a motor's
+    // setpoint has arrived, nudge its aim by a fraction of the miss
+    if (fabsf(goal - trim_goal) > kDegToRad) {
+      trim_goal = goal;
+      trim[0] = trim[1] = 0.0f;
+    }
+    if (kUseTrim) {
+      const float dt = static_cast<float>(kLoopTicks) / configTICK_RATE_HZ;
+      for (int i = 0; i < 2; ++i) {
+        const float miss = goal - p[i];
+        const bool arrived = fabsf(target[i] - goal) < 1e-4f; // ramp finished
+        if (arrived && fabsf(miss) > kTrimDeadbandDeg * kDegToRad) {
+          trim[i] = clampf(trim[i] + kTrimRate * miss * dt,
+                           -kMaxTrimDeg * kDegToRad, kMaxTrimDeg * kDegToRad);
+        }
+      }
+    }
+
     // PD law per motor. Shared shaft: both get the same torque from encoder X.
     for (int i = 0; i < 2; ++i) {
-      const float torque = kKp * (target[i] - p[i]) - kKd * vel[i];
+      const float torque = kKp * (target[i] + trim[i] - p[i]) - kKd * vel[i];
       const MotorSettings &m = *set[i];
       const float uq =
           clampf(static_cast<float>(m.dir * m.sign) * torque, -kMaxDriveV, kMaxDriveV);
