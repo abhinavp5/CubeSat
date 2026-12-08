@@ -181,7 +181,12 @@ void run_bench_test() {
 #elif GIMBAL_TEST_NUMBER == 10
   // ---- Test 10: W25Q128 flash + littlefs console ----
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
-  createFlashConsoleTask(&flash);
+  if(initializeFlash(flash)){
+    createFlashConsoleTask(&flash);
+  }
+  else{
+    printf("Failed to Initialize Flash\n");
+  }
 
 #elif GIMBAL_TEST_NUMBER == 11
   // ---- Test 11: SPI2 JPEG from the CM4 (slave). UART dump is inside the task ----
@@ -193,9 +198,28 @@ void run_bench_test() {
   // Flight's camera + flash tasks without the rest. Check the files with
   // test 10 afterwards (they survive reflashing).
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
-  ImageLink *images = image_link();
-  createReadFromCameraTask(images);
-  createWriteToFlashTask(&flash, images);
+  if(initializeFlash(flash)){
+    ImageLink *images = image_link();
+    createReadFromCameraTask(images);
+    createWriteToFlashTask(&flash, images);
+  }
+  else{
+    printf("Failed to Initialize Flash\n");
+  }
+
+#elif GIMBAL_TEST_NUMBER == 13
+  // ---- Test 13: CM4 JPEG reception, flash storage,
+  // and image retrieval through the USB flash console ----
+  static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
+  if(initializeFlash(flash)){
+    ImageLink *images = image_link();
+    createReadFromCameraTask(images);
+    createWriteToFlashTask(&flash, images);
+    createFlashConsoleTask(&flash);
+  }
+  else{
+    printf("Failed to Initialize Flash\n");
+  }
 
 #else
   printf("bench test %d is not implemented\n", GIMBAL_TEST_NUMBER);

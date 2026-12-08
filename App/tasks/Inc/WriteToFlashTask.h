@@ -6,6 +6,9 @@
 #include "flash.h"
 #include "task.h"
 
+
+bool initializeFlash(W25Q128 &flash);
+
 // Inits `flash`, mounts littlefs and saves each image from `link` (see
 // image_link()) as imgNNNN.jpg. Don't also run the test 10 console: both
 // would mount. `flash` must outlive the task. Returns the handle, or nullptr.

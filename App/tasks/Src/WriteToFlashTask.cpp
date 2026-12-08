@@ -37,9 +37,6 @@ void nextImageName(char (&name)[16]) {
 
 void writeToFlashTask(void *arg) {
   const WriterArgs &args = *static_cast<WriterArgs *>(arg);
-  mounted = args.flash->init() && flash_fs_mount(*args.flash);
-  printf("image flash %s\n", mounted ? "mounted" : "mount FAILED");
-
   static FlashFile img; // own cache: the console task uses `file`
   static ImageMsg msg;
   bool open = false;
@@ -120,10 +117,16 @@ void printHelp() {
 }
 
 void printHex(const uint8_t *buf, uint32_t n) {
+  static const char hex[] = "0123456789ABCDEF";
+
+  static char output[2 * sizeof(chunk) + 1];
+
   for (uint32_t i = 0; i < n; ++i) {
-    printf("%02X", buf[i]);
+    output[2 * i]     = hex[buf[i] >> 4];
+    output[2 * i + 1] = hex[buf[i] & 0x0F];
   }
-  printf("\n");
+  output[2 * n] = '\0';
+  printf("%s\n", output);
 }
 
 void info(W25Q128 &flash) {
@@ -211,7 +214,7 @@ void dump(const char *name) {
   printf("BEGIN %s %ld\n", name, static_cast<long>(size));
   uint32_t crc = kCrcInit;
   lfs_ssize_t n;
-  while ((n = lfs_file_read(&flash_fs(), &file.file, chunk, 32)) > 0) {
+  while ((n = lfs_file_read(&flash_fs(), &file.file, chunk, sizeof(chunk))) > 0) {
     crc = lfs_crc(crc, chunk, n);
     printHex(chunk, n);
   }
@@ -319,11 +322,6 @@ void handleLine(W25Q128 &flash, char *line) {
 
 void flashConsoleTask(void *argument) {
   W25Q128 &flash = *static_cast<W25Q128 *>(argument);
-  const bool up = flash.init();
-  printf("Flash init %s (JEDEC ID %06lX)\n", up ? "ok" : "FAILED",
-         static_cast<unsigned long>(flash.jedec_id()));
-  mounted = up && flash_fs_mount(flash);
-  printf("littlefs mount %s\n", mounted ? "ok" : "FAILED");
   printHelp();
 
   char line[48];
@@ -354,6 +352,16 @@ void flashConsoleTask(void *argument) {
   }
 }
 } // namespace
+
+bool initializeFlash(W25Q128 &flash){
+  if(mounted){
+    return true; 
+  }
+  mounted = flash.init() && flash_fs_mount(flash);
+  printf("image flash %s\n", mounted ? "mounted" : "mount FAILED");
+  return mounted; 
+}
+
 
 TaskHandle_t createWriteToFlashTask(W25Q128 *flash, ImageLink *link) {
   static WriterArgs args;
