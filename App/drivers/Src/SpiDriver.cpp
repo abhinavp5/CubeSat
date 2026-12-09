@@ -280,7 +280,16 @@ bool SPI::listen(uint8_t *rx, uint8_t *latest, uint16_t len) {
   if (!_setup_slave()) {
     return false;
   }
-
+  // DMA, not one IRQ per byte: at 16 MHz the RX IRQ overruns a back-to-back
+  // master at 1 MHz.
+  const spi_dma &dma = spi_dma_list[index_];
+  __HAL_RCC_DMAMUX1_CLK_ENABLE();
+  __HAL_RCC_DMA2_CLK_ENABLE();
+  if (!init_dma(hdma_rx_, dma.rx, dma.rx_request, DMA_PERIPH_TO_MEMORY,
+                dma.rx_irq)) {
+    return false;
+  }
+  __HAL_LINKDMA(hal_, hdmarx, hdma_rx_);
   enable_irq(spi_irq(peripheral_.spi_handle));
 
   slave_rx_ = rx;
@@ -304,7 +313,7 @@ bool SPI::_arm_slave() {
   if (HAL_SPI_GetState(hal_) != HAL_SPI_STATE_READY) {
     return false;
   }
-  return HAL_SPI_Receive_IT(hal_, slave_rx_, slave_len_) == HAL_OK;
+  return HAL_SPI_Receive_DMA(hal_, slave_rx_, slave_len_) == HAL_OK;
 }
 
 bool SPI::take(uint8_t *dst) {
@@ -333,7 +342,8 @@ void SPI::recover() {
     return;
   }
   // Still waiting for the first clock, or the IRQ is about to finish the frame.
-  if (hal_->RxXferCount == 0 || hal_->RxXferCount == hal_->RxXferSize) {
+  const uint32_t left = __HAL_DMA_GET_COUNTER(&hdma_rx_);
+  if (left == 0 || left == slave_len_) {
     return;
   }
   (void)HAL_SPI_Abort(hal_);

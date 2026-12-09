@@ -71,7 +71,7 @@ public:
   // whose contents were wrong (it may have been longer than len).
   void slave_reset();
 
-  // Slave mode, fixed-length interrupt receive. take() copies the last frame.
+  // Slave mode, fixed-length DMA receive. take() copies the last frame.
   bool listen(uint8_t *rx, uint8_t *latest, uint16_t len);
   bool take(uint8_t *dst);
   uint16_t take_errors();
