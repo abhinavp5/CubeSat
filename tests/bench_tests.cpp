@@ -2,10 +2,11 @@
 
 #include "AdcsTask.h"
 #include "GPIODriver.h"
+#include "GimbalControlTask.h"
 #include "GimbalShared.h"
 #include "GimbalTestTasks.h"
-#include "MotorControllerTask.h"
 #include "ReadFromCameraTask.h"
+#include "TaskCommon.h"
 #include "WriteToFlashTask.h"
 #include "adcs.h"
 #include "board_pins.h"
@@ -43,22 +44,21 @@ void run_bench_test() {
 #elif GIMBAL_TEST_NUMBER == 3
   // ---- Test 3: open loop, no encoders ----
   report("Motor X init", motorX().init());
-  // report("Motor Y init", motorY().init());
+  // Motor Y stays off: both motors turn the same shaft
   static OpenLoopTestTaskConfig open_loop{&motorX(), nullptr};
   createOpenLoopTestTask(&open_loop);
   static ConsoleTaskConfig console{3, nullptr};
   createConsoleTask(&console);
 
 #elif GIMBAL_TEST_NUMBER == 4
-  // ---- Test 4: closed loop, targets typed over serial ----
-  startGimbalAxes(GimbalAxis::Mode::Correct);
-  static ConsoleTaskConfig console{4, nullptr};
-  createConsoleTask(&console);
+  // ---- Test 4: 1-axis gimbal, angles typed over serial (`t <deg>`) ----
+  startGimbal(nullptr);
 
 #elif GIMBAL_TEST_NUMBER == 5
-  // ---- Test 5: sweep motor X between 0 and 180 deg, no serial ----
-  // The LED shows status (blink codes in GimbalTestTasks.cpp). To test Y use
-  // motorY()/encoderY().
+  // ---- Test 5: sweep motor X between 0 and 180 deg ----
+  // Prints progress; the LED shows status (blink codes in GimbalTestTasks.cpp).
+  // One motor only: both turn the same shaft, so two sweeps would fight. To
+  // test Y use motorY()/encoderY().
   static GPIO led{STATUS_LED, GPIO::Mode::Output};
   led.init();
   static SweepTestTaskConfig sweep{&motorX(), &encoderX(), &led};
@@ -66,11 +66,11 @@ void run_bench_test() {
 
 #elif GIMBAL_TEST_NUMBER == 6
   // ---- Test 6: ADCS SPI only. Polls the F446 bridge every 10 ms ----
-  // A2/D13/D12/D11 = PA4 CS, PA5 SCK, PA6 MISO, PA7 MOSI. No LD2: PA5 is SCK.
+  // NUCLEO: A2/D13/D11 = PA4 CS, PA5 SCK, PA7 MOSI. MISO (PA6) is not wired:
+  // the ADCS only sends. No LD2: PA5 is SCK.
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
   static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
   createAdcsTask(&adcs, &adcs_queue);
-  // ponytail: prints from the default task; floats as x1000 ints because
   // nano.specs has no %f.
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -104,57 +104,22 @@ void run_bench_test() {
   }
 
 #elif GIMBAL_TEST_NUMBER == 7
-  // ---- Test 7: cube reaction, open loop, no encoders ----
-  // ADCS attitude -> MotorControllerTask -> gimbal::target_rad (-roll, -pitch)
-  // -> each motor's field. The rotor follows the field like a stepper.
+  // ---- Test 7: 1-axis gimbal following the ADCS, as in flight ----
   static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
   static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
+  startGimbal(&adcs);
   createAdcsTask(&adcs, &adcs_queue);
-  createMotorControllerTask(&adcs, &adcs_queue);
-
-  ServoMotor *motors[gimbal::kAxisCount] = {&motorX(), &motorY()};
-  bool up[gimbal::kAxisCount];
-  report("Motor X init", up[0] = motors[0]->init());
-  report("Motor Y init", up[1] = motors[1]->init());
-  for (int i = 0; i < gimbal::kAxisCount; ++i) {
-    if (up[i]) {
-      motors[i]->enable();
-    }
-  }
-
-  // Use Test 4's GimbalAxis path once both encoders answer.
-  constexpr int kPolePairs = 7;       // 2804 motor
-  constexpr float kVolts = 1.0f;      // same as Test 3 (~0.4 A peak)
-  constexpr float kLimitRad = 0.785f; // +/-45 deg mechanical
-  constexpr float kStepRad = 0.02f;   // field slew per 1 ms tick (20 rad/s el)
-  constexpr float kRadToDeg = 57.2958f;
-  float field[gimbal::kAxisCount] = {0.0f, 0.0f}; // electrical, unwrapped
-  for (uint32_t n = 0;; ++n) {
-    vTaskDelay(1);
-    for (int i = 0; i < gimbal::kAxisCount; ++i) {
-      if (!up[i]) {
-        continue;
-      }
-      // X follows -roll (target_rad[0]), Y follows -pitch (target_rad[1]).
-      float target = gimbal::target_rad[i].load();
-      target = target > kLimitRad ? kLimitRad
-                                  : (target < -kLimitRad ? -kLimitRad : target);
-      float step = target * kPolePairs - field[i];
-      step = step > kStepRad ? kStepRad : (step < -kStepRad ? -kStepRad : step);
-      field[i] += step;
-      motors[i]->setPhaseVoltage(0.0f, kVolts, field[i]);
-    }
-    if (n % 1000 == 0) {
-      printf("target X %d Y %d deg  field X %d Y %d deg mech  ok %lu  bad %lu "
-             "(stale %lu)\n",
-             static_cast<int>(gimbal::target_rad[0].load() * kRadToDeg),
-             static_cast<int>(gimbal::target_rad[1].load() * kRadToDeg),
-             static_cast<int>(field[0] / kPolePairs * kRadToDeg),
-             static_cast<int>(field[1] / kPolePairs * kRadToDeg),
-             static_cast<unsigned long>(adcs.ok),
-             static_cast<unsigned long>(adcs.bad),
-             static_cast<unsigned long>(adcs.stale));
-    }
+  // Print below the control loop: on the NUCLEO printf busy-waits on the UART,
+  // which at this task's priority would freeze the motors for each line.
+  vTaskPrioritySet(nullptr, tasks::DEFAULT_PRIORITY);
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    const GimbalStatus g = gimbal_status();
+    printf("gimbal state %u at %d deg %s  adcs ok %lu  bad %lu (stale %lu)\n",
+           g.state, static_cast<int>(g.angle_deg), g.reason,
+           static_cast<unsigned long>(adcs.ok),
+           static_cast<unsigned long>(adcs.bad),
+           static_cast<unsigned long>(adcs.stale));
   }
 
 #elif GIMBAL_TEST_NUMBER == 9
@@ -184,7 +149,8 @@ void run_bench_test() {
   createFlashConsoleTask(&flash);
 
 #elif GIMBAL_TEST_NUMBER == 11
-  // ---- Test 11: SPI2 JPEG from the CM4 (slave). UART dump is inside the task ----
+  // ---- Test 11: SPI2 JPEG from the CM4 (slave). UART dump is inside the task
+  // ----
   void createSpi2ImageTestTask();
   createSpi2ImageTestTask();
 
