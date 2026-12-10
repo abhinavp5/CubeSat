@@ -28,3 +28,7 @@ cmake-build-*/
 
 # Python
 __pycache__/
+
+# Tilt cube
+tests/adcs_sim/web/node_modules/
+tests/adcs_sim/web/.next/
