@@ -8,7 +8,7 @@
 //   Test 2  createEncoderTestTask (one per encoder) + createConsoleTask
 //   Test 3  createOpenLoopTestTask                  + createConsoleTask
 //   Test 4  createGimbalAxisTask (one per axis)     + createConsoleTask
-//   Test 5  createSweepTestTask (no console, no serial: status LED only)
+//   Test 5  createSweepTestTask (one per axis, no console: serial + LED)
 
 
 #include "Encoder.h"
@@ -36,7 +36,15 @@ struct ConsoleTaskConfig {
 struct SweepTestTaskConfig {
   ServoMotor *motor;
   Encoder *encoder;
-  GPIO *led; // status LED (GPIO::init() already called); may be nullptr
+  GPIO *led; // status LED (GPIO::init() already called); may be nullptr.
+             // Give it to one axis only: two tasks blinking one LED hides
+             // which axis failed.
+  const char *name = "Sweep"; // prefix for the serial messages
+  uint32_t start_delay_ms = 0; // wait before calibrating, so two motors don't
+                               // pull calibration current at the same time
+  float sweep_sign = 1.0f; // +1: swing toward +180 deg on this encoder; -1:
+                           // toward -180 deg. Flip it when an axis turns the
+                           // opposite way to the other one.
 };
 
 // Every config must stay alive forever (make it static).

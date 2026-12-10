@@ -159,9 +159,9 @@ How the axis actually moves is [GimbalAxisTask](#gimbalaxistaskcpp) plus `Gimbal
 
 ## Test 5 — sweep
 
-`app_main` inits LD2 and starts one `sweepTestTask` on motor X and encoder X. There is no console and no serial. To sweep Y, the config in `app_main` has to be changed to `motorY()` / `encoderY()`.
+`app_main` inits both motors and encoders (printing `ok`/`FAILED` for each), then starts one `sweepTestTask` per axis. Y waits 3 s (`start_delay_ms`) so it calibrates after X and the two motors never pull calibration current at once.
 
-The task owns the whole sequence. LED is the only output:
+Each task prints its progress and failure reason over serial, prefixed `[Sweep X]` / `[Sweep Y]`, including how far the shaft moved during calibration. The LED belongs to motor X only. With both axes blinking one LED you can't tell which axis failed. The LED codes for X:
 
 | LED | Meaning |
 | --- | --- |
@@ -189,7 +189,7 @@ This is not `GimbalAxis::calibrate`. It lives in the `sweep` namespace:
 
 An `AngleTracker` unwraps the 0–4095 count into a continuous angle (a step from 4095 to 1 counts as +2, not −4094) and low-passes velocity over windows of at least 5 ms.
 
-The setpoint starts at the home angle and ramps toward home or home+π at 1 rad/s (180 degrees in about 3 seconds), dwells 1 second, then flips. The LED toggles at each end.
+The setpoint starts at the home angle and ramps toward home or home+π at `kSweepRateRadS` (3.14 rad/s, 180 degrees in about 1 second). Which end it heads for comes from the shared tick count: it flips every `kHalfPeriodTicks` (2 s, counting the move), so both axes swing together even though Y finishes calibrating about 3 s after X. Y may make a partial first move when it joins mid-cycle. The LED toggles each time the direction flips. Keep `kHalfPeriodTicks` longer than the move time (π / `kSweepRateRadS`), or the motor never reaches the full 180 degrees.
 
 The drive is a PD law, not the stepper used by tests 3, 4, and 7:
 
@@ -251,6 +251,23 @@ Reserved. Not written yet, so this number currently builds the flight `#else`.
 ## Test 9 — INA226 power monitor
 
 `app_main` inits an `Ina226` on I2C3 (PC9/PC8, address 0x40) with a 0.02 ohm shunt and a 4 A max (81.92 mV full scale caps it at 4.096 A), then prints once a second from the default task: `bus <mV>  shunt <uV>  current <mA>  power <mW>`. A failed init or read prints `INA226 read failed`. With no load, current should sit near 0 mA; check a known load against a multimeter (current = shunt voltage / 0.02).
+
+---
+
+## Test 11 — 1-axis gimbal control loop
+
+For the 1-axis gimbal, where motors X and Y turn the same shaft. Code: `App/tasks/Src/GimbalControlTask.cpp`; everything to fill in is at the top of that file.
+
+Nothing calibrates at boot. Each motor has fixed settings: `home_deg` (its encoder angle at home), `sign` (so +offset turns the gimbal the same way on both), and `dir` + `elec_offset` (which way its field turns it, and where its field lines up with the encoder; the drive needs these to push the right way). A move is one offset from home: `target = home + sign * offset` on each motor.
+
+1. **Setup mode** (`kSetupMode = true`, the default). Measures `dir` and `elec_offset` for X with Y unpowered, then for Y with X unpowered. Each turns the shaft about 26 degrees. Then both motors are off and it prints both encoder angles twice a second. Move the gimbal to home and read `home_deg`; type `r`, tilt it the positive way, and it prints `kY.sign`. Both "moved" numbers should match; if they don't, fix the encoders first. The offsets only change if a motor, magnet, or encoder is remounted.
+2. **Run** (`kSetupMode = false`). One task reads both encoders and runs one PD loop on encoder X's offset. The single torque goes to both motors, each turned into its own field angle with its own `dir`/`elec_offset`. It starts holding wherever the gimbal is and ramps to the command at 60 deg/s. Console: `t <deg>`, `s` (stop), `g` (go), `q`, `h`.
+
+`kSharedShaft`: `true` for the real gimbal (as above). `false` for the bench, with the two motors not connected: each motor runs the same PD law on its own encoder toward the same offset from its own home, and there is no X/Y agreement check.
+
+Safety: the command is clamped to ±`kMaxOffsetDeg`. Both motors go off while either encoder is silent or reports no magnet, and resume on their own. If X and Y disagree by more than `kMaxDisagreeDeg`, both go off and stay off until `g`. It refuses to run while any setting is unfilled.
+
+ADCS input: set `kUseAdcsInput = true`, fill in `readInput()` (quaternion order) and `offsetFromInput()` (your if/range rules), and give the config an `Adcs` started with `createAdcsTask`. `offsetFromInput` runs once per new ADCS sample.
 
 ---
 
