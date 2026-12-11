@@ -34,7 +34,8 @@ private:
   uint16_t slave_len_ = 0;
   std::atomic<bool> slave_ready_{false};
   std::atomic<uint16_t> slave_errors_{0};
-  DMA_HandleTypeDef hdma_rx_{}; // slave_transfer() DMA, DMA2 (see SpiDriver.cpp)
+  DMA_HandleTypeDef
+      hdma_rx_{}; // slave_transfer() DMA, DMA2 (see SpiDriver.cpp)
   DMA_HandleTypeDef hdma_tx_{};
   TaskHandle_t volatile waiter_ = nullptr; // task blocked in slave_transfer()
   inline static std::array<SPI *, SPI_INSTANCE_LEN> registry_{};
@@ -42,7 +43,7 @@ private:
   bool _setup_slave();
   bool _arm_slave();
   bool _cs_low();
-  static constexpr uint32_t timeoutMS = 25;
+  static constexpr uint32_t timeoutMS = 250;
 
 public:
   // spi_prescaler_from_baud() in the imported spi.c assumes a 16 MHz
