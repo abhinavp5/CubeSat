@@ -40,8 +40,13 @@ def main():
         default=0,
         help="Bench test number. 0 (default) is the whole board",
     )
+    parser.add_argument(
+        "--nucleo",
+        action="store_true",
+        help="Build for the NUCLEO-G474RE instead of the PCB",
+    )
     args = parser.parse_args()
-    build(args.preset, test=args.test)  # never flash a stale build
+    build(args.preset, test=args.test, nucleo=args.nucleo)  # never flash a stale build
     upload(args.preset)
 
 

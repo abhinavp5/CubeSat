@@ -135,7 +135,8 @@ bool jpegCommentSelfCheck() {
 void writeToFlashTask(void *arg) {
   const WriterArgs &args = *static_cast<WriterArgs *>(arg);
   mounted = args.flash->init() && flash_fs_mount(*args.flash);
-  printf("image flash %s\n", mounted ? "mounted" : "mount FAILED");
+  printf("image flash %s (JEDEC ID %06lX)\n", mounted ? "mounted" : "mount FAILED",
+         static_cast<unsigned long>(args.flash->jedec_id()));
   if (mounted) {
     // Once, then counted per image: this walks every file and holds the file
     // system lock, so it is too slow to repeat while images arrive.

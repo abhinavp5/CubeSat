@@ -76,10 +76,14 @@ bool flash_fs_mount(W25Q128 &flash) {
       return false;
     }
   }
-  if (lfs_mount(&lfs_, &cfg_) == 0) {
+  const int err = lfs_mount(&lfs_, &cfg_);
+  if (err == 0) {
     return true;
   }
-  return lfs_format(&lfs_, &cfg_) == 0 && lfs_mount(&lfs_, &cfg_) == 0;
+  // Format only a blank or corrupt chip. An I/O error (a timed-out transfer)
+  // must not wipe the saved images.
+  return err == LFS_ERR_CORRUPT && lfs_format(&lfs_, &cfg_) == 0 &&
+         lfs_mount(&lfs_, &cfg_) == 0;
 }
 
 lfs_t &flash_fs() { return lfs_; }

@@ -22,7 +22,9 @@ constexpr uint32_t kChipEraseMs = 250000; // tCE 200 s
 
 struct Lock {
   SemaphoreHandle_t m;
-  explicit Lock(SemaphoreHandle_t m) : m{m} { xSemaphoreTake(m, portMAX_DELAY); }
+  explicit Lock(SemaphoreHandle_t m) : m{m} {
+    xSemaphoreTake(m, portMAX_DELAY);
+  }
   ~Lock() { xSemaphoreGive(m); }
 };
 } // namespace

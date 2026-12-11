@@ -42,11 +42,12 @@ struct MotorSettings {
 // +offset must turn the gimbal the way +pitch tilts the sensor, so that -pitch
 // cancels it. If the gimbal follows the tilt instead, flip BOTH signs.
 //                         name  home_deg  sign  dir  elec_offset
-constexpr MotorSettings kX{"X", 262.4f, -1, 1, 2.0755f};
-constexpr MotorSettings kY{"Y", 189.0f, +1, 1, 0.9081f};
+constexpr MotorSettings kX{"X", 187.5f, -1, -1, 1.5166f};
+constexpr MotorSettings kY{"Y", 262.2f, +1, -1, 0.0363f};
 
 // Limits and tuning (Test 5's gains as a start; tune on the bench)
-constexpr float kMaxOffsetDeg = 90.0f;  // never command beyond home +/- this
+constexpr float kMaxOffsetDeg = 75.0f;  // never command beyond home +/- this
+                                        // (hand-swept travel: -80 to +92)
 constexpr float kRateDegS = 70.0f;     // setpoint speed
 constexpr float kMaxDisagreeDeg = 5.0f; // X and Y encoders must agree within
 constexpr float kKp = 4.0f;             // volts per rad of error
