@@ -1,8 +1,4 @@
-// ADCS stand-in for GIMBAL_TEST_NUMBER 6 and 7. Reads the MPU6050 and clocks
-// the same 40-byte ADCSAttitudeMsg_t frame every 10 ms: SPI mode 0, MSB
-// first, 2 MHz, one CS-low per frame. Quaternion is roll/pitch only (yaw
-// fixed at 0); gyro is rad/s. The G474 prints ok/bad once a second.
-//
+
 // Wiring (Arduino -> G474):  PCB: SCK->PE2  MOSI->PE6  CS->ADCS_CS in board_pins.h
 //                            Nucleo: SCK->D13  MOSI->D11  CS->A2
 //                            plus GND. No MISO: the G474 never replies. 5 V Arduino: the G474 is 3.3 V, so

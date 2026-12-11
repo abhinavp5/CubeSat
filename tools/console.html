@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CubeSat console</title>
+<!--
+Debug console viewer for the science board. Chrome or Edge only (Web Serial).
+
+  python3 -m http.server 8777 --bind 127.0.0.1 -d tools
+  open -a "Google Chrome" http://localhost:8777/console.html
+
+Close any other serial terminal first. HousekeepingTask.cpp prints one tagged
+line per reading every 5 s ([PWR] [ENC] [GIM] [ADCS] [FLA] [SYS]); each tag is a
+pane below. If that format changes, update the TAGS regexes. The Images view
+uses the console's `l` and `d <name>` (WriteToFlashTask.cpp).
+-->
+<style>
+:root{color-scheme:light;--plane:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--line:#e7e7e7;
+ --ring:rgba(11,11,11,.10);--accent:#2370cd;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--wash:rgba(11,11,11,.04)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--plane:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
+ --line:#303030;--ring:rgba(255,255,255,.10);--accent:#519ced;--wash:rgba(255,255,255,.05)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;display:flex;flex-direction:column;gap:12px;padding:16px 20px;background:var(--plane);
+ color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header,.bar,form{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:17px;font-weight:600;margin:0 8px 0 0}
+.grow{flex:1}
+.muted{color:var(--ink2)}
+button,select,input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--ring);border-radius:6px;padding:6px 12px;height:34px}
+button{cursor:pointer}button:hover:not(:disabled){background:var(--wash)}
+button:disabled,input:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.primary{background:#2370cd;border-color:transparent;color:#fff}.primary:hover:not(:disabled){background:#1b64be}
+.stop{border-color:var(--crit);font-weight:600}
+.seg{display:inline-flex}.seg button{border-radius:0;margin-left:-1px}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg [aria-pressed=true]{background:var(--ink);color:var(--surface)}
+#mux{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:900px){body{height:auto;min-height:100vh}#mux{grid-template-columns:1fr;grid-template-rows:none}.pane{height:180px}}
+#mux.stale .latest{opacity:.45}
+.icon{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font-size:11px;font-weight:700;line-height:1;flex:none;color:#fff}
+.icon.good{background:var(--good)}.icon.warn{background:var(--warn);color:#0b0b0b}.icon.crit{background:var(--crit)}
+.icon.none{border:1px solid var(--ink2)}
+.pane{display:flex;flex-direction:column;min-height:0;background:var(--surface);border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+.pane header{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.pane .name{font-weight:600}.pane .latest{flex:1;min-width:0;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane .body{flex:1;min-height:0;overflow:auto;padding:4px 0;font:12px/1.4 ui-monospace,Menlo,monospace}
+.row{display:grid;grid-template-columns:64px 16px 1fr auto;gap:8px;padding:2px 10px;align-items:start}
+.row:hover{background:var(--wash)}
+.row .icon{margin-top:1px}
+.row time,.row .count{color:var(--ink2);font-variant-numeric:tabular-nums}
+.row .msg{overflow-wrap:anywhere;white-space:pre-wrap}
+.row .count{font-size:11px;padding:1px 6px;border-radius:9px;background:var(--wash)}
+.row.boot{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:600}
+.row.sent .msg{color:var(--ink2)}
+#jump{position:absolute;right:18px;bottom:12px}
+#gallery{flex:1;min-height:160px;overflow:auto;background:var(--surface);border:1px solid var(--ring);border-radius:10px;padding:14px}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{display:flex;flex-direction:column;height:auto;padding:0;overflow:hidden;text-align:left;border-radius:8px}
+.card .pic{position:relative;overflow:hidden;aspect-ratio:4/3;width:100%;display:grid;place-items:center;background:var(--wash);color:var(--ink2);padding:0 14px;text-align:center}
+.card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.card .cap{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;width:100%}
+.card .cap span:last-child{color:var(--ink2);white-space:nowrap}
+progress{width:100%;height:6px;accent-color:var(--accent)}
+#galleryMsg{color:var(--ink2);text-align:center;padding:30px}
+dialog{border:1px solid var(--ring);border-radius:12px;background:var(--surface);color:inherit;padding:14px;max-width:94vw;
+ position:fixed;top:62px;margin:0 auto;z-index:2;box-shadow:0 0 0 100vmax rgba(0,0,0,.6);clip-path:inset(0 -100vmax -100vmax -100vmax)}
+dialog img{display:block;max-width:88vw;max-height:calc(100vh - 160px);margin-bottom:12px;border-radius:6px}
+</style>
+
+<header>
+  <h1>CubeSat console</h1>
+  <span class="icon none" id="connIcon">–</span><span id="conn" role="status">Not connected</span>
+  <span class="grow"></span>
+  <button class="stop" id="stop" disabled title="Sends s: both motors off until Go or a board reset">Stop motors</button>
+  <button class="primary" id="connect">Connect</button>
+</header>
+
+<div class="bar">
+  <div class="seg" id="views" role="group" aria-label="View">
+    <button data-view="log" aria-pressed="true">Log</button><button data-view="images" aria-pressed="false">Images<span id="imgCount"></span></button>
+  </div>
+</div>
+
+<div class="bar" id="logBar">
+  <div class="seg" id="levels" role="group" aria-label="Level">
+    <button data-min="0" aria-pressed="true">All</button><button data-min="1" aria-pressed="false">Warnings</button><button data-min="2" aria-pressed="false">Errors</button>
+  </div>
+  <input id="search" type="search" placeholder="Filter messages" aria-label="Filter messages">
+  <span class="muted" id="empty"></span>
+  <span class="grow"></span>
+  <button id="clear">Clear</button>
+  <button id="save">Save raw log</button>
+</div>
+
+<div class="bar" id="imgBar" hidden>
+  <button id="refresh" disabled>Refresh list</button>
+  <button id="loadAll" disabled>Load all</button>
+  <span class="muted" id="imgStatus" role="status"></span>
+</div>
+
+<div id="gallery" hidden><div id="galleryMsg"></div><div id="cards"></div></div>
+<dialog id="viewer" aria-label="Image">
+  <img id="bigImg" alt="">
+  <div class="bar"><span id="bigCap"></span><span class="grow"></span><button id="bigSave">Save image</button><button id="bigClose" autofocus>Close</button></div>
+</dialog>
+
+<div id="mux" aria-label="Board logs">
+  <button id="jump" hidden>Jump to latest</button>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const ICON = {good: "✓", warn: "!", crit: "✕", none: "–"};
+const VIDS = [0xCAFE, 0x0483]; // the board's own USB port, ST-LINK (NUCLEO)
+
+// ---------------------------------------------------------------- parsing --
+// Not anchored: the firmware's help text or typed echo can share a line.
+const TAG = /^\[(PWR|ENC|GIM|ADCS|FLA|SYS)\]\s+(.*)$/;
+const PWR = /\[PWR\] (\d+) mV\s+(-?\d+) mA/;
+const GIM = /\[GIM\] (\w+) (-?[\d.]+) deg(?:\s+(.*))?/;
+const ENC = /\[ENC\] X (-?[\d.]+)\s+Y (-?[\d.]+) deg/;
+const ADCSL = /\[ADCS\] ok (\d+)\s+bad (\d+) \(stale (\d+), spi (\d+)\)/;
+const FLA = /\[FLA\] images (\d+)\s+flash (\d+)%/;
+const SYS = /\[SYS\] up (\d+) s\s+heap (\d+)\s+low (\d+)\s+flags ([0-9A-F]{2})/;
+const GIMBAL = /(OFF|RUN|PAUSED|FAULT)\s+cmd (-?[\d.]+)\s+target (-?[\d.]+)\s+X (-?[\d.]+)\s+Y (-?[\d.]+) deg/;
+const TAG_PANE = {PWR: "Power", ENC: "Encoder", GIM: "Gimbal", ADCS: "ADCS", FLA: "Flash", SYS: "System"};
+const SOURCES = [
+  ["System", /reset cause|stack overflow|housekeeping/i],
+  ["Encoder", /\benc(oder)?\b/i], ["ADCS", /ADCS/], ["Camera", /camera|JPEG|^image dropped/i],
+  ["Flash", /flash|littlefs|^saved |^open failed/i], ["Power", /INA226/], ["Gimbal", /gimbal|motor|\[setup|command =/i]];
+
+function classify(text) {
+  const level = /failed|overflow|fault|disagree/i.test(text) ? 2
+    : /retrying|no heartbeat|no response|no magnet|no data|dropped|too (weak|strong)/i.test(text) ? 1 : 0;
+  const source = (SOURCES.find(([, re]) => re.test(text)) || ["Other"])[0];
+  return {level, source: paneEls[source] ? source : "Other"};
+}
+
+// ------------------------------------------------------------------ state --
+let S;
+function resetState() { S = {hk: null, adcs: null, mem: null, rate: null, enc: {}, encAngles: "", overflow: null, at: 0}; }
+resetState();
+function hkSlot() {
+  if (!S.hk) S.hk = {up: 0, mv: 0, ma: 0, gimbal: "", angle: "", reason: "", images: 0, flash: 0, flags: 0};
+  return S.hk;
+}
+
+const PANES = ["Power", "Encoder", "Gimbal", "ADCS", "Flash", "System"];
+const paneEls = {}, stick = {};
+for (const name of PANES) {
+  const el = document.createElement("section"); el.className = "pane";
+  el.innerHTML = `<header><span class="icon none">–</span><span class="name"></span><span class="latest">No data</span></header><div class="body" tabindex="0"></div>`;
+  el.querySelector(".name").textContent = name;
+  el.querySelector(".body").setAttribute("aria-label", name + " log");
+  $("mux").insertBefore(el, $("jump"));
+  paneEls[name] = el; stick[name] = true;
+  el.querySelector(".body").onscroll = () => {
+    const body = el.querySelector(".body");
+    stick[name] = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+    $("jump").hidden = PANES.every(n => stick[n]);
+  };
+}
+function head(name, state, value) {
+  const el = paneEls[name], i = el.querySelector(".icon");
+  i.className = "icon " + state; i.textContent = ICON[state];
+  const latest = el.querySelector(".latest"); latest.textContent = value; latest.title = value;
+}
+function duration(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`;
+}
+function renderHeaders() {
+  const now = Date.now(), {hk, adcs} = S, flag = b => hk && (hk.flags >> b) & 1;
+  $("mux").classList.toggle("stale", !!hk && now - S.at > 12000);
+  const wait = n => head(n, "none", "No data");
+  const encBad = ["X", "Y"].filter(a => now - (S.enc[a] || 0) < 4000);
+  const waiting = hk && /encoders/.test(hk.reason) && !/disagree/.test(hk.reason);
+  if (encBad.length || waiting)
+    head("Encoder", "crit", encBad.length === 1 ? `${encBad[0]} not responding` : "Not responding");
+  else if (hk) head("Encoder", "good", S.encAngles || "OK");
+  else wait("Encoder");
+
+  if (hk) {
+    const [state, word] = {RUN: ["good", "Running"], PAUSED: ["warn", "Paused"], FAULT: ["crit", "Fault"], OFF: ["none", "Off"]}[hk.gimbal] || ["none", hk.gimbal || "No data"];
+    const angle = encBad.length || waiting || !hk.angle ? "" : `  ${hk.angle}°`;
+    head("Gimbal", state, word + angle + (hk.reason ? `  ${hk.reason}` : ""));
+    head("Power", flag(4) ? "crit" : flag(1) ? "warn" : "good",
+      flag(4) ? "Sensor failed" : `${(hk.mv / 1000).toFixed(2)} V, ${hk.ma} mA${flag(1) ? ", over the limit" : ""}`);
+    const images = `${hk.images} image${hk.images === 1 ? "" : "s"}`;
+    head("Flash", flag(6) ? "crit" : flag(2) || flag(7) ? "warn" : "good",
+      flag(6) ? "Not mounted" : flag(2) ? "Flash is full" : flag(7) ? "Last image was not saved" : `${hk.flash}% used, ${images}`);
+    const kbMem = n => (n / 1024).toFixed(1) + " KB";
+    head("System", S.overflow ? "crit" : S.mem && S.mem.low < 4096 ? "warn" : "good",
+      S.overflow ? `Stack overflow in ${S.overflow}` : duration(hk.up) + (S.mem ? `, heap ${kbMem(S.mem.heap)}, low ${kbMem(S.mem.low)}` : ""));
+  } else { ["Gimbal", "Power", "Flash", "System"].forEach(wait); if (!encBad.length) wait("Encoder"); }
+
+  if (adcs) {
+    const bad = `${adcs.bad.toLocaleString()} bad of ${(adcs.ok + adcs.bad).toLocaleString()}`;
+    head("ADCS", flag(5) ? "crit" : S.newBad ? "warn" : "good",
+      flag(5) ? "No valid data" : S.rate == null ? `Receiving, ${bad}` : `${S.rate} frames/s, ${bad}`);
+  } else wait("ADCS");
+}
+
+// -------------------------------------------------------------------- log --
+let connectedAt = Date.now(), raw = [], recent = new Map();
+const filter = {min: 0, text: ""};
+function eachRow(fn) {
+  for (const name of PANES) for (const el of paneEls[name].querySelector(".body").children) fn(el);
+}
+const visible = r => r.level >= filter.min && (!filter.text || r.text.toLowerCase().includes(filter.text));
+function scrollPane(name) {
+  const body = paneEls[name].querySelector(".body");
+  body.scrollTop = body.scrollHeight;
+}
+function refilter() {
+  eachRow(el => { el.hidden = !visible(el.rec); });
+  updateEmpty();
+  for (const name of PANES) if (stick[name]) scrollPane(name);
+}
+function updateEmpty() {
+  const rows = []; eachRow(el => rows.push(el));
+  const none = !rows.some(r => !r.hidden);
+  $("empty").hidden = !none;
+  if (none) $("empty").textContent = !navigator.serial ? "This browser can't read serial ports. Open this page in Chrome or Edge."
+    : rows.length ? "No messages match these filters."
+    : port ? "Connected. New messages will appear here."
+    : "Press Connect and choose “CubeSat Science”. Close any other serial terminal first.";
+}
+const toEnd = () => { for (const name of PANES) { stick[name] = true; scrollPane(name); } $("jump").hidden = true; };
+const clock = () => new Date().toLocaleTimeString([], {hour12: false});
+
+function addRow(rec, cls = "") {
+  if (!paneEls[rec.source]) return;
+  const body = paneEls[rec.source].querySelector(".body");
+  // The same message again within 15 s bumps a counter instead of adding a row
+  const old = recent.get(rec.source + "\0" + rec.text), now = Date.now();
+  if (old && old.el.isConnected && now - old.at < 15000 && !cls) {
+    old.at = now; old.n++;
+    old.el.children[0].textContent = clock();
+    old.el.children[3].textContent = `×${old.n}`; old.el.children[3].hidden = false;
+    if (stick[rec.source]) scrollPane(rec.source);
+    return;
+  }
+  const el = document.createElement("div"); el.className = "row " + cls; el.rec = rec;
+  el.innerHTML = `<time></time><span class="icon"></span><span class="msg"></span><span class="count" hidden></span>`;
+  const state = ["none", "warn", "crit"][rec.level], [t, i, m] = el.children;
+  t.textContent = clock(); i.className = "icon " + state; i.textContent = ICON[state];
+  i.style.visibility = rec.level ? "" : "hidden"; i.title = ["", "Warning", "Error"][rec.level];
+  m.textContent = rec.text;
+  el.hidden = !visible(rec);
+  body.append(el); recent.set(rec.source + "\0" + rec.text, {el, at: now, n: 1});
+  if (body.childElementCount > 400) body.firstChild.remove();
+  if (recent.size > 500) recent.delete(recent.keys().next().value);
+  if (!el.hidden) $("empty").hidden = true;
+  if (stick[rec.source]) scrollPane(rec.source);
+}
+
+let lastSent = "";
+function handleLine(line) {
+  if (hexLine(line.trim())) return; // part of an image: not log text
+  raw.push(`${new Date().toISOString()} ${line}`);
+  if (raw.length > 100000) raw.splice(0, 10000);
+  const text = line.trim();
+  if (!text || /^=+$/.test(text)) return;
+  if (imageLine(text)) return;
+  if (text === lastSent) { lastSent = ""; return; } // the board echoes commands
+
+  let m;
+  if (/Reset cause:/.test(text)) { resetState(); connectedAt = Date.now(); recent.clear(); }
+  if ((m = /\[Enc ([XY])\] stream did not start/.exec(text)) || (m = /Encoder ([XY]) init FAILED/.exec(text))) S.enc[m[1]] = Date.now();
+  if ((m = /STACK OVERFLOW in task "(.*)"/.exec(text))) S.overflow = m[1];
+
+  const tag = TAG.exec(text);
+  if (tag && tag[1] === "SYS" && (m = SYS.exec(text))) {
+    const up = +m[1];
+    if (S.hk && up < S.hk.up) resetState(); // missed the reset banner
+    S.hkPrevUp = S.hk && S.hk.up;
+    const h = hkSlot();
+    h.up = up; h.flags = parseInt(m[4], 16);
+    S.mem = {heap: +m[2], low: +m[3]};
+    S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "System"});
+  } else if (tag && tag[1] === "PWR" && (m = PWR.exec(text))) {
+    const h = hkSlot(); h.mv = +m[1]; h.ma = +m[2]; S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "Power"});
+  } else if (tag && tag[1] === "GIM" && (m = GIM.exec(text))) {
+    const h = hkSlot(); h.gimbal = m[1]; h.angle = m[2]; h.reason = (m[3] || "").trim(); S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "Gimbal"});
+  } else if (tag && tag[1] === "ENC" && (m = ENC.exec(text))) {
+    S.encAngles = `X ${m[1]}°  Y ${m[2]}°`; S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "Encoder"});
+  } else if (tag && tag[1] === "ADCS" && (m = ADCSL.exec(text))) {
+    const a = {ok: +m[1], bad: +m[2]};
+    const dt = S.hk && S.hkPrevUp != null ? S.hk.up - S.hkPrevUp : 0;
+    if (S.adcs && dt > 0) { S.rate = Math.round((a.ok - S.adcs.ok) / dt); S.newBad = a.bad > S.adcs.bad; }
+    S.adcs = a; S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "ADCS"});
+  } else if (tag && tag[1] === "FLA" && (m = FLA.exec(text))) {
+    const h = hkSlot(); h.images = +m[1]; h.flash = +m[2]; S.at = Date.now();
+    addRow({text: tag[2], level: 0, source: "Flash"});
+  } else if (tag) {
+    addRow({text: tag[2], level: 0, source: TAG_PANE[tag[1]]});
+  } else if (GIMBAL.test(text)) {
+    addRow({text, level: 0, source: "Gimbal"});
+  } else if (/Reset cause:/.test(text)) {
+    addRow({text: "Board reset. " + text, ...classify(text)}, "boot");
+  } else addRow({text, ...classify(text)});
+  renderHeaders();
+}
+
+let partial = "";
+function feed(chunk) {
+  const lines = (partial + chunk).split(/\r?\n/);
+  partial = lines.pop();
+  lines.forEach(handleLine);
+}
+
+// ----------------------------------------------------------------- images --
+const images = new Map(); // name -> {name, size, state: idle|queued|loading|ready|failed, url, got, error, el}
+let listing = null, xfer = null; // a pending `l`; the download in progress
+const kb = n => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+
+function crc32(bytes) {
+  let c = ~0;
+  for (const b of bytes) { c ^= b; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; }
+  return ~c >>> 0;
+}
+
+function addImage(name, size) {
+  const old = images.get(name);
+  if (old && old.size === size) return;
+  if (old) { if (old.url) URL.revokeObjectURL(old.url); old.el.remove(); }
+  const el = document.createElement("button"); el.className = "card";
+  el.innerHTML = `<span class="pic"></span><span class="cap"><span></span><span></span></span>`;
+  el.querySelector(".cap span").textContent = name; el.querySelector(".cap span:last-child").textContent = kb(size);
+  const im = {name, size, state: "idle", el}; images.set(name, im);
+  el.onclick = () => im.state === "ready" ? show(im) : load(im);
+  // Newest first
+  const after = [...images.values()].filter(x => x !== im && x.name < name).sort((a, b) => a.name < b.name ? 1 : -1)[0];
+  $("cards").insertBefore(el, after ? after.el : null);
+  drawCard(im);
+}
+
+function drawCard(im) {
+  const pic = im.el.querySelector(".pic");
+  if (im.state === "ready") {
+    const img = new Image(); img.alt = im.name; img.src = im.url;
+    img.onerror = () => { pic.textContent = "Downloaded, but it isn't a viewable image. Click to save it."; };
+    pic.replaceChildren(img);
+  } else if (im.state === "loading") {
+    let bar = pic.querySelector("progress");
+    if (!bar) { bar = document.createElement("progress"); bar.max = im.size; bar.setAttribute("aria-label", "Downloading " + im.name); pic.replaceChildren(bar); }
+    bar.value = im.got;
+  } else pic.textContent = {idle: "Click to load", queued: "Waiting", failed: `${im.error} Click to try again.`}[im.state];
+}
+
+function drawGallery() {
+  const all = [...images.values()], busy = all.filter(i => i.state === "loading" || i.state === "queued").length;
+  $("imgCount").textContent = all.length ? ` (${all.length})` : "";
+  $("refresh").disabled = !port || !!xfer || !!listing;
+  $("loadAll").disabled = !port || !all.some(i => i.state === "idle" || i.state === "failed");
+  $("imgStatus").textContent = listing ? "Reading the list" : xfer ? `Loading ${xfer.im.name}, ${Math.round(100 * xfer.im.got / xfer.im.size)}%${busy > 1 ? `, ${busy - 1} waiting` : ""}` : "";
+  $("galleryMsg").hidden = all.length > 0;
+  $("galleryMsg").textContent = listError || (!port ? "Connect to the board to see its images." : listing ? "Reading the list" : "No images on the board's flash yet.");
+}
+
+let listError = "";
+function refreshList() {
+  if (!port || listing || xfer) return;
+  listError = ""; listing = {names: new Set(), at: Date.now()};
+  send("l", {quiet: true}); drawGallery();
+}
+function load(im) { if (!port || im.state === "loading") return; im.state = "queued"; drawCard(im); next(); }
+function next() {
+  if (!xfer && !listing && port) {
+    const im = [...images.values()].find(i => i.state === "queued");
+    if (im) {
+      im.state = "loading"; im.got = 0; xfer = {im, bytes: new Uint8Array(im.size), started: false, at: Date.now()};
+      drawCard(im); send("d " + im.name, {quiet: true});
+    }
+  }
+  drawGallery();
+}
+function finish(error, url) {
+  const {im} = xfer; xfer = null;
+  im.state = error ? "failed" : "ready"; im.error = error; im.url = url;
+  drawCard(im); next();
+}
+
+function hexLine(text) { // true if `text` was image data
+  if (!xfer || !xfer.started || !/^(?:[0-9A-F]{2})+$/.test(text)) return false;
+  const {im, bytes} = xfer;
+  for (let i = 0; i < text.length && im.got < bytes.length; i += 2) bytes[im.got++] = parseInt(text.substr(i, 2), 16);
+  xfer.at = Date.now();
+  return true;
+}
+
+function imageLine(text) { // true if `text` was a reply to `l` or `d`
+  let m;
+  if ((m = /^saved (\S+\.jpe?g), (\d+) bytes/i.exec(text))) { addImage(m[1], +m[2]); drawGallery(); return false; }
+  if (listing) {
+    if ((m = /^(\d+)\s+(\S+)$/.exec(text)) && m[2] !== "files") {
+      if (/\.(jpe?g|png)$/i.test(m[2])) { listing.names.add(m[2]); addImage(m[2], +m[1]); }
+      return true;
+    }
+    if (/^\d+ files$/.test(text)) {
+      for (const [name, im] of images) if (!listing.names.has(name)) { im.el.remove(); images.delete(name); }
+      listing = null; next(); return true;
+    }
+    if (/^l$/.test(text)) return true;
+    if (/not mounted|lfs_dir_open failed/.test(text)) { listing = null; listError = "The board's flash isn't mounted."; drawGallery(); }
+  }
+  if (xfer) {
+    if ((m = /^BEGIN (\S+) (\d+)$/.exec(text)) && m[1] === xfer.im.name) {
+      xfer.started = true; xfer.im.got = 0; xfer.at = Date.now();
+      if (+m[2] !== xfer.im.size) { xfer.im.size = +m[2]; xfer.bytes = new Uint8Array(+m[2]); }
+      return true;
+    }
+    if (xfer.started && (m = /^END ([0-9A-F]{8})$/.exec(text))) {
+      const ok = xfer.im.got === xfer.im.size && crc32(xfer.bytes) === parseInt(m[1], 16);
+      finish(ok ? "" : "Some data was lost on the way.", ok && URL.createObjectURL(new Blob([xfer.bytes], {type: "image/jpeg"})));
+      return true;
+    }
+    if (/^(open failed|ERROR read failed|file system not mounted)/.test(text)) finish("The board couldn't read this file.");
+    if (text === "d " + (xfer && xfer.im.name)) return true;
+  }
+  return false;
+}
+
+function imageTick() { // give up on replies that never come
+  const now = Date.now();
+  if (listing && now - listing.at > 4000) {
+    listing = null; listError = "The board didn't answer. It needs the firmware with the l and d commands (flight, or test 4, 7 or 10)."; next();
+  }
+  if (xfer && now - xfer.at > 5000) finish(port ? "The download stopped." : "The board disconnected.");
+  if (xfer) { drawCard(xfer.im); drawGallery(); }
+}
+
+let shown = null;
+function show(im) {
+  shown = im; $("bigImg").src = im.url; $("bigImg").alt = im.name;
+  $("bigCap").textContent = `${im.name}, ${kb(im.size)}`; $("viewer").show(); // not modal: Stop motors must stay clickable
+}
+function setView(view) {
+  for (const b of $("views").children) b.setAttribute("aria-pressed", b.dataset.view === view);
+  const img = view === "images";
+  $("gallery").hidden = $("imgBar").hidden = !img; $("mux").hidden = $("logBar").hidden = img;
+  if (img && !images.size) refreshList();
+  drawGallery(); if (!img) toEnd();
+}
+
+// ----------------------------------------------------------------- serial --
+let port = null, reader = null, wanted = false, opening = false;
+
+function setConn(state, text) {
+  $("connIcon").className = "icon " + state; $("connIcon").textContent = ICON[state]; $("conn").textContent = text;
+  $("connect").textContent = wanted ? "Disconnect" : "Connect";
+  $("connect").classList.toggle("primary", !wanted);
+  $("stop").disabled = !port;
+  updateEmpty(); drawGallery();
+}
+
+async function open(p) {
+  if (port || opening) return;
+  opening = wanted = true;
+  try {
+    await p.open({baudRate: 115200});
+    await p.setSignals({dataTerminalReady: true}); // the board drops output without DTR
+  } catch (e) {
+    opening = wanted = false;
+    setConn("crit", "Can't open the port. Is another terminal using it?");
+    return;
+  }
+  opening = false; port = p; partial = ""; connectedAt = Date.now();
+  setConn("good", "Connected");
+  if (!$("gallery").hidden) refreshList();
+  const decoder = new TextDecoder();
+  try {
+    while (port && p.readable) {
+      reader = p.readable.getReader();
+      try {
+        for (;;) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          feed(decoder.decode(value, {stream: true}));
+        }
+        break; // cancelled by Disconnect
+      } catch (e) {
+        if (e.name === "NetworkError") throw e; // unplugged or reset; others are recoverable
+      } finally { reader.releaseLock(); }
+    }
+  } catch { /* device lost */ }
+  reader = port = null; listing = null;
+  for (const im of images.values()) if (im.state === "queued") { im.state = "idle"; drawCard(im); }
+  if (xfer) finish("The board disconnected.");
+  await p.close().catch(() => {});
+  setConn(wanted ? "warn" : "none", wanted ? "Board disconnected, waiting for it to come back" : "Not connected");
+  if (wanted) reconnect();
+}
+
+async function reconnect() { // ports already allowed, the board's own USB first
+  const ports = (await navigator.serial.getPorts()).filter(p => VIDS.includes(p.getInfo().usbVendorId));
+  ports.sort((a, b) => VIDS.indexOf(a.getInfo().usbVendorId) - VIDS.indexOf(b.getInfo().usbVendorId));
+  if (ports[0] && ports[0].connected !== false) open(ports[0]);
+}
+
+// One at a time: the port allows a single writer, and a Stop must never be lost
+// because another command is still going out
+let sending = Promise.resolve();
+const send = (text, options) => (sending = sending.then(() => sendNow(text, options)));
+async function sendNow(text, {clearFirst = false, quiet = false} = {}) {
+  if (!port || !port.writable) return;
+  const w = port.writable.getWriter();
+  try {
+    // Backspaces wipe anything half-typed, so Stop can't be glued onto it
+    await w.write(new TextEncoder().encode((clearFirst ? "\b".repeat(31) : "") + text + "\r"));
+    lastSent = text;
+    if (!quiet) addRow({text: "› " + text, level: 0, source: "System"}, "sent");
+  } catch { setConn("crit", "Command was not sent"); }
+  finally { w.releaseLock(); }
+}
+
+// --------------------------------------------------------------------- UI --
+$("connect").onclick = async () => {
+  if (wanted) { wanted = false; if (reader) await reader.cancel().catch(() => {}); else setConn("none", "Not connected"); return; }
+  let p;
+  try { p = await navigator.serial.requestPort({filters: VIDS.map(usbVendorId => ({usbVendorId}))}); } catch { return; } // picker closed
+  open(p);
+};
+$("stop").onclick = () => send("s", {clearFirst: true});
+$("views").onclick = e => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); };
+$("refresh").onclick = refreshList;
+$("loadAll").onclick = () => { for (const im of images.values()) if (im.state === "idle" || im.state === "failed") { im.state = "queued"; drawCard(im); } next(); };
+$("bigClose").onclick = () => $("viewer").close();
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("viewer").close(); });
+$("bigSave").onclick = () => { const a = document.createElement("a"); a.href = shown.url; a.download = shown.name; a.click(); };
+$("levels").onclick = e => {
+  if (!e.target.dataset.min) return;
+  filter.min = +e.target.dataset.min;
+  for (const b of $("levels").children) b.setAttribute("aria-pressed", b === e.target);
+  refilter();
+};
+$("search").oninput = e => { filter.text = e.target.value.toLowerCase(); refilter(); };
+$("clear").onclick = () => {
+  for (const name of PANES) paneEls[name].querySelector(".body").replaceChildren();
+  recent.clear(); updateEmpty();
+};
+$("save").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([raw.join("\n") + "\n"], {type: "text/plain"}));
+  a.download = `cubesat-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.log`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("jump").onclick = toEnd;
+
+setInterval(renderHeaders, 1000);
+setInterval(imageTick, 250);
+renderHeaders();
+if (navigator.serial) {
+  navigator.serial.addEventListener("connect", () => { if (wanted) reconnect(); });
+  updateEmpty(); reconnect();
+} else { $("connect").disabled = true; updateEmpty(); }
+</script>
+</html>
