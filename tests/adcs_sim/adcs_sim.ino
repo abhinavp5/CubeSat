@@ -104,7 +104,7 @@ void setup() {
   digitalWrite(CS_PIN, HIGH);
   SPI.begin();
   Wire.begin();
-  Wire.setClock(400000);
+  Wire.setClock(100000);
   // "123456789" -> 0x29B1 is the CCITT-FALSE check value; must match adcs.cpp.
   Serial.println(crc16((const uint8_t *)"123456789", 9) == 0x29B1 ? "crc ok" : "CRC BROKEN");
   Serial.println(tiltCheck() ? "tilt ok" : "TILT BROKEN");
@@ -157,7 +157,7 @@ void loop() {
   if (dt <= 0.f || dt > 0.05f) dt = 0.01f;
 
   int16_t raw[7];
-  if (sample(raw)) {
+  if (sample(raw) || sample(raw)) { // one retry: a single glitch shouldn't mark the frame stale
     m.status = 1;
     float gx = GX * (raw[4] - bias[0]) * GYRO_SCALE;
     float gy = GY * (raw[5] - bias[1]) * GYRO_SCALE;

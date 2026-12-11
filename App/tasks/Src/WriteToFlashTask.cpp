@@ -142,6 +142,18 @@ void writeToFlashTask(void *arg) {
     // system lock, so it is too slow to repeat while images arrive.
     const lfs_ssize_t used = lfs_fs_size(&flash_fs());
     used_blocks = used > 0 ? static_cast<uint32_t>(used) : 0;
+    // Find the free blocks now, not on an image's first write: that scan
+    // walks every file (2.8 s with ~1.5 MB stored) and the 8-chunk queue
+    // overflowed. The lookahead covers the whole chip, so it lasts until
+    // nearly every free block has been used.
+    const int gc = lfs_fs_gc(&flash_fs());
+    if (gc < 0) {
+      printf("flash gc failed (%d)\n", gc);
+    }
+    // Walk past the saved imgNNNN.jpg now: one lfs_stat each, which added
+    // seconds to the first image's save.
+    char first[16];
+    nextImageName(first);
   }
 
   static FlashFile img; // own cache: the console task uses `file`
@@ -158,19 +170,50 @@ void writeToFlashTask(void *arg) {
   if (!comments_ok) {
     printf("jpeg comment self-check failed\n");
   }
+  // The next image's file is opened ahead of time (at boot and after each
+  // End): the open took 0.3-8 s here (metadata commits on a starved 16 MHz
+  // CPU), and done at Start it filled the 8-chunk queue before the first
+  // write. `fresh` = opened and nothing written yet.
+  bool fresh = false;
+  auto openTmp = [&] {
+    err = mounted ? flash_file_open(img, kTmpImage,
+                                    LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC)
+                  : LFS_ERR_IO;
+    open = fresh = err >= 0;
+    image_bytes = 0;
+  };
+  openTmp();
   while (1) {
     if (xQueueReceive(args.link->chunks, &msg, portMAX_DELAY) != pdTRUE) {
       continue;
     }
+    // TEMP timing: which step stalls the writer past the 8-chunk queue
+    struct SlowStep {
+      TickType_t t0 = xTaskGetTickCount();
+      uint8_t kind;
+      const uint32_t &bytes;
+      ~SlowStep() {
+        const TickType_t dt = xTaskGetTickCount() - t0;
+        if (dt > pdMS_TO_TICKS(40)) {
+          printf("slow %s %lu ms at %lu B\n",
+                 kind == 0 ? "start" : kind == 1 ? "write" : "end",
+                 static_cast<unsigned long>(dt),
+                 static_cast<unsigned long>(bytes));
+        }
+      }
+    } slow{xTaskGetTickCount(), msg.kind, image_bytes};
     if (msg.kind == ImageMsg::Start) {
-      if (open) { // previous image never got its End
+      if (open && !fresh) { // previous image never got its End
         lfs_file_close(&flash_fs(), &img.file);
         lfs_remove(&flash_fs(), kTmpImage);
+        open = false;
       }
-      err = mounted ? flash_file_open(img, kTmpImage,
-                                      LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC)
-                    : LFS_ERR_IO;
-      open = err >= 0;
+      if (open) {
+        err = 0; // opened ahead of time
+      } else {
+        openTmp(); // the early open failed or was used up: try now
+      }
+      fresh = false;
       image_bytes = 0;
       stamp = false;
       stamped = false;
@@ -233,6 +276,7 @@ void writeToFlashTask(void *arg) {
         printf("image dropped (%s, lfs %d)\n", msg.ok ? "flash" : "transfer",
                err);
       }
+      openTmp(); // for the next image, while the CM4 is between images
     }
   }
 }
@@ -537,9 +581,11 @@ TaskHandle_t createWriteToFlashTask(W25Q128 *flash, ImageLink *link,
   static WriterArgs args;
   args = {flash, link, adcs};
   TaskHandle_t handle = nullptr;
-  // 1024 words: littlefs needs far more than tasks::STACK_SIZE
+  // 1024 words: littlefs needs far more than tasks::STACK_SIZE. Same priority
+  // as the camera and gimbal tasks: below them it fell behind the CM4 and the
+  // 8-chunk queue filled (FAIL (queue full)).
   xTaskCreate(writeToFlashTask, "Write to Flash Task", 1024, &args,
-              tasks::DEFAULT_PRIORITY, &handle);
+              tasks::DEFAULT_PRIORITY + 2, &handle);
   return handle;
 }
 

@@ -18,10 +18,11 @@ constexpr uint32_t camera_max_image_size = 12000000; // 12 MB
 // The CM4 leaves ~50 ms between frames; a stall this long means it gave up
 // mid-image, so drop it and wait for the next header.
 constexpr TickType_t camera_frame_timeout = pdMS_TO_TICKS(1000);
-// How long the flash task gets to finish the file after the last chunk. The
-// CM4 waits 2 s (--reply-wait) before clocking the reply.
-constexpr TickType_t camera_save_timeout = pdMS_TO_TICKS(1500);
-constexpr TickType_t camera_reply_timeout = pdMS_TO_TICKS(2500);
+// How long the flash task gets to finish the file after the last chunk (close
+// + rename took seconds on the 16 MHz CPU). The CM4 waits REPLY_WAIT = 6 s
+// before clocking the reply, so the reply must stay armed that long.
+constexpr TickType_t camera_save_timeout = pdMS_TO_TICKS(5000);
+constexpr TickType_t camera_reply_timeout = pdMS_TO_TICKS(7000);
 
 uint32_t read_u32(const uint8_t *b) {
   return uint32_t(b[0]) | (uint32_t(b[1]) << 8) | (uint32_t(b[2]) << 16) |
@@ -147,8 +148,11 @@ void readFromCameraTask(void *arg) {
 
 TaskHandle_t createReadFromCameraTask(ImageLink *link) {
   TaskHandle_t handle = nullptr;
-  // 1024 words: printf plus the HAL transfer
+  // 1024 words: printf plus the HAL transfer. Above the gimbal and flash
+  // tasks (+2): it must re-arm the DMA within the CM4's 50 ms gap, and at
+  // 16 MHz those tasks starved it, so a chunk started mid-arm (FAIL (spi)).
+  // It blocks between chunks; the CRC is ~2 ms per 512 B.
   xTaskCreate(readFromCameraTask, "Read from Camera Task", 1024, link,
-              tasks::DEFAULT_PRIORITY, &handle);
+              tasks::DEFAULT_PRIORITY + 3, &handle);
   return handle;
 }

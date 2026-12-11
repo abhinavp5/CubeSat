@@ -388,6 +388,7 @@ function finish(error, url) {
   const {im} = xfer; xfer = null;
   im.state = error ? "failed" : "ready"; im.error = error; im.url = url;
   drawCard(im); next();
+  if (!error && im.auto) { im.auto = false; show(im); } // just arrived from the CM4: open it
 }
 
 function hexLine(text) { // true if `text` was image data
@@ -400,7 +401,7 @@ function hexLine(text) { // true if `text` was image data
 
 function imageLine(text) { // true if `text` was a reply to `l` or `d`
   let m;
-  if ((m = /^saved (\S+\.jpe?g), (\d+) bytes/i.exec(text))) { addImage(m[1], +m[2]); drawGallery(); return false; }
+  if ((m = /^saved (\S+\.jpe?g), (\d+) bytes/i.exec(text))) { addImage(m[1], +m[2]); const im = images.get(m[1]); im.state === "ready" ? drawGallery() : (im.auto = true, load(im)); return false; } // new image: fetch it now
   if (listing) {
     if ((m = /^(\d+)\s+(\S+)$/.exec(text)) && m[2] !== "files") {
       if (/\.(jpe?g|png)$/i.test(m[2])) { listing.names.add(m[2]); addImage(m[2], +m[1]); }
