@@ -9,18 +9,16 @@
 // 0 (the default) is flight and does not link tests/. The bodies are
 // tests/bench_tests.cpp.
 //
-//   0  Flight: ADCS attitude -> gimbal targets -> both axes
+//   0  Flight: gimbal follows the ADCS; camera, flash, CAN, housekeeping
 //   1  Test 1: LED blink. LD2 (PA5) toggles every 500 ms, nothing else
 //   2  Test 2: encoders only. Prints both angles over serial, blinks LED
-//   3  Test 3: open loop. Spins at 1 rev/s on boot; `v`/`s` change it
-//   4  Test 4: closed loop. Moves each axis to an angle you type
-//   5  Test 5: sweep. Motor X swings 0 <-> 180 deg on its own, no serial
-//              needed; the LED shows status (see GimbalTestTasks.cpp)
+//   3  Test 3: open loop, motor X. Spins at 1 rev/s on boot; `v`/`s` change it
+//   4  Test 4: 1-axis gimbal, closed loop. Moves to an angle you type. Setup
+//              mode (kSetupMode in GimbalControlTask.cpp) runs here too
+//   5  Test 5: sweep. Motor X swings 0 <-> 180 deg on its own; prints
+//              progress, the LED shows status (see GimbalTestTasks.cpp)
 //   6  Test 6: ADCS SPI slave only. Takes frames the master clocks, prints 1 Hz
-//   7  Test 7: cube reaction. ADCS roll/pitch drive the motors open loop
-//              (no encoders), +/-45 deg
-//   8  Test 8: cube reaction, closed loop. ADCS roll/pitch drive the motors
-//              closed loop (with encoders), +/-45 deg. Not written yet
+//   7  Test 7: 1-axis gimbal following the ADCS, as in flight
 //   9  Test 9: INA226 power monitor on I2C3, prints V/I/P at 1 Hz
 //  10  Test 10: W25Q128 flash + littlefs console on SPI1 (list, write, dump,
 //              delete, wipe). Pull files to the PC with tools/flash_dump.py
@@ -35,8 +33,12 @@
 // Which board the build is for. NUCLEO: printf and the console use the
 // ST-LINK virtual COM port (LPUART1). PCB: they use the board's own USB port
 // (USB CDC, shows up as /dev/tty.usbmodem*).
+// PCB unless the build says otherwise: compile.py --nucleo, or
+// cmake --preset Debug -DTEST_MODE=NUCLEO
 #define NUCLEO 1
 #define PCB 2
+#ifndef TEST_MODE
 #define TEST_MODE PCB
+#endif
 
 #endif /* TEST_CONFIG_H */

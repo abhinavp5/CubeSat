@@ -75,7 +75,8 @@ public:
   bool listen(uint8_t *rx, uint8_t *latest, uint16_t len);
   bool take(uint8_t *dst);
   uint16_t take_errors();
-  void recover();
+  void recover(); // re-arms after a frame that ended short
+  void resync();  // call after a frame with bad contents: drops stray bytes
 
   bool write(uint8_t *tx_data, uint16_t data_len);
   bool read(uint8_t *tx_data, uint8_t *rx_data, uint16_t data_len);

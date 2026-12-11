@@ -13,7 +13,8 @@
 //   J5 MotorDriver2: TIM2_CH1-3 = PA0/PA1/PA2, MD2 EN
 //   J6 MotorEncoder1: I2C1 SDA/SCL = PB7/PA15 (pin 3 = GPIO_PD4, unused)
 //   J7 MotorEncoder2: I2C2 SDA/SCL = PA8/PC4 (pin 3 = GPIO_PD5, unused)
-//   U1 INA226 (motor 1 supply): I2C3 SDA/SCL = PC9/PC8, alert PD8, addr 0x40
+//   INA226s share I2C3 SDA/SCL = PC9/PC8. U1 motor 1 addr 0x40 alert PD8,
+//   U10 motor 2 addr 0x44 alert PD9, U13 CM4 5V addr 0x45 alert PD9.
 //   D1 LED on PE10 (high = on)
 // TODO: MD1 EN / MD2 EN MCU pins aren't on the MCU sheet. Until they are set,
 // enable is NC, so the driver must have EN pulled up to turn on.
@@ -37,11 +38,14 @@
 #define FLASH_MOSI PB5
 #define FLASH_SCK PA5
 #define FLASH_CS PA4
-// Pentacube ADCS board is the SPI master, we are the slave (SPI4, all AF5)
+// Pentacube ADCS board is the SPI master, we are the slave (SPI4, all AF5).
+// It only sends, so MISO is not wired; SPI needs the pin to pick the
+// peripheral.
 #define ADCS_MISO PE5
 #define ADCS_MOSI PE6
 #define ADCS_SCK PE2
 #define ADCS_CS PE3
+
 // CM4 is the SPI master, we are the slave (SPI2). PD15 NSS is AF6.
 #define CM4_MISO PB14
 #define CM4_MOSI PB15
@@ -75,8 +79,8 @@
 #define FLASH_MOSI PB5
 #define FLASH_SCK PA5
 #define FLASH_CS PA4
-// ADCS from the F446 bridge on SPI1. Shares PA4/PA5 with the flash, so the
-// two can't share a Nucleo build.
+// ADCS on SPI1 (the LQFP64 has no SPI4). Shares PA4/PA5 with the flash, so the
+// two can't share a Nucleo build. MISO is not wired, same as the PCB.
 #define ADCS_MISO PA6
 #define ADCS_MOSI PA7
 #define ADCS_SCK PA5

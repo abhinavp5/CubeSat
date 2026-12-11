@@ -1,7 +1,8 @@
 #include "app_main.h"
 
 #include "AdcsTask.h"
-#include "MotorControllerTask.h"
+#include "HousekeepingPacket.h"
+#include "HousekeepingTask.h"
 #include "ReadFromCameraTask.h"
 #include "SpaceCanControllerTask.h"
 #include "UsbSerial.h"
@@ -73,17 +74,19 @@ void app_main() {
 #else
   // ---- Flight ----
   // static: tasks read these after app_main returns
-  [[maybe_unused]] static QueueHandle_t adcs_queue =
-      xQueueCreate(1, sizeof(ADCSsample));
-  [[maybe_unused]] static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
-
-  createSpaceCanControllerTask();
-  createAdcsTask(&adcs, &adcs_queue);
-  startGimbalAxes(GimbalAxis::Mode::Correct);
-  createMotorControllerTask(&adcs, &adcs_queue);
+  static QueueHandle_t adcs_queue = xQueueCreate(1, sizeof(ADCSsample));
+  static QueueHandle_t hk_queue = xQueueCreate(1, sizeof(HouseKeepingData));
+  static Adcs adcs{ADCS_MISO, ADCS_MOSI, ADCS_SCK, ADCS_CS};
   static W25Q128 flash{FLASH_MISO, FLASH_MOSI, FLASH_SCK, FLASH_CS};
   ImageLink *images = image_link();
-  createReadFromCameraTask(images);
-  createWriteToFlashTask(&flash, images);
+
+  startGimbal(&adcs);
+  report("ADCS task", createAdcsTask(&adcs, &adcs_queue) != nullptr);
+  report("Camera task", createReadFromCameraTask(images) != nullptr);
+  report("Flash task",
+         createWriteToFlashTask(&flash, images, &adcs) != nullptr);
+  report("CAN task", createSpaceCanControllerTask(hk_queue) != nullptr);
+  report("Housekeeping task",
+         createHousekeepingTask(&adcs, hk_queue) != nullptr);
 #endif
 }

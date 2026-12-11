@@ -1,20 +1,22 @@
 #ifndef GIMBAL_HW_H
 #define GIMBAL_HW_H
 
-// The two gimbal axes. Pins come from board_pins.h. Flight and the bench
+// The gimbal motors and encoders. Pins come from board_pins.h. Flight and the bench
 // tests share these so each motor and encoder is constructed once.
 
-#include "GimbalAxis.h"
+#include "Encoder.h"
+#include "ServoMotor.h"
+#include "adcs.h"
 
 ServoMotor &motorX();
 ServoMotor &motorY();
 Encoder &encoderX();
 Encoder &encoderY();
 
-void report(const char *what, bool ok);
+void report(const char *what, bool ok); // prints "<what> ok" or "FAILED"
 
-// Inits both axes, then starts one GimbalAxisTask each. Call once, before
-// those tasks run.
-void startGimbalAxes(GimbalAxis::Mode mode);
+// Inits both motors and encoders, then starts the 1-axis control loop
+// (GimbalControlTask.h). `adcs` = nullptr: angles typed over serial. Call once.
+void startGimbal(Adcs *adcs);
 
 #endif /* GIMBAL_HW_H */

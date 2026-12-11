@@ -1,7 +1,6 @@
 #include "gimbal_hw.h"
 
-#include "GimbalAxisTask.h"
-#include "GimbalShared.h"
+#include "GimbalControlTask.h"
 #include "board_pins.h"
 #include <stdio.h>
 
@@ -26,21 +25,17 @@ Encoder &encoderY() {
 }
 
 void report(const char *what, bool ok) {
-  printf("%s %s\n", what, ok ? "ok" : "FAILED (pins taken or invalid?)");
+  printf("%s %s\n", what, ok ? "ok" : "FAILED");
 }
 
-void startGimbalAxes(GimbalAxis::Mode mode) {
-  static GimbalAxis axis_x{motorX(), encoderX()};
-  static GimbalAxis axis_y{motorY(), encoderY()};
+void startGimbal(Adcs *adcs) {
   // Hardware init here, before the tasks run, so two tasks never claim pins
   // or touch clock registers at the same time.
-  report("Gimbal X init", axis_x.init());
-  report("Gimbal Y init", axis_y.init());
-
-  static GimbalAxisTaskConfig cfg_x{"Gimbal X", gimbal::kAxisX, &axis_x,
-                                    &encoderX(), mode};
-  static GimbalAxisTaskConfig cfg_y{"Gimbal Y", gimbal::kAxisY, &axis_y,
-                                    &encoderY(), mode};
-  createGimbalAxisTask(&cfg_x);
-  createGimbalAxisTask(&cfg_y);
+  report("Motor X init", motorX().init());
+  report("Encoder X init", encoderX().init());
+  report("Motor Y init", motorY().init());
+  report("Encoder Y init", encoderY().init());
+  static GimbalControlConfig config{&motorX(), &encoderX(), &motorY(),
+                                    &encoderY(), adcs};
+  createGimbalControlTasks(&config);
 }

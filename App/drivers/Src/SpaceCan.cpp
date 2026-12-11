@@ -197,6 +197,14 @@ uint8_t SpaceCan::write(const CanMsg *msg) {
   xSemaphoreTake(lock, portMAX_DELAY); // Acquire the lock
   txHeader.Identifier = msg->id;
   txHeader.DataLength = bytesToDlc(msg->len);
+  // The hardware holds 3 frames and one reply can be 5. A frame takes ~0.1 ms
+  // at 1 Mbit/s, so this only times out if nobody on the bus acknowledges.
+  for (int ms = 0; ms < TX_WAIT_MS; ++ms) {
+    if (HAL_FDCAN_GetTxFifoFreeLevel(current_bus_) > 0) {
+      break;
+    }
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
   HAL_StatusTypeDef status =
       HAL_FDCAN_AddMessageToTxFifoQ(current_bus_, &txHeader, msg->data);
   xSemaphoreGive(lock);
@@ -210,6 +218,9 @@ bool SpaceCan::switchBus() {
   if (current_bus_ == nullptr) {
     return false;
   }
+  // Drop unsent frames, or they'd go out stale when this bus is used again
+  HAL_FDCAN_AbortTxRequest(current_bus_, FDCAN_TX_BUFFER0 | FDCAN_TX_BUFFER1 |
+                                             FDCAN_TX_BUFFER2);
   // Back to READY, else switching back to this bus later can't set filters
   HAL_FDCAN_Stop(current_bus_);
   if (current_bus_ == nominal_hfdcan_bus_) {
@@ -235,88 +246,103 @@ uint8_t SpaceCan::read(CanMsg *msg, TickType_t timeout) {
   return initialized && xQueueReceive(this->rxQueue, msg, timeout) == pdTRUE;
 }
 
-void SpaceCan::setHousekeeping(HouseKeepingData data) { housekeeping_ = data; }
+void SpaceCan::setHousekeeping(const HouseKeepingData &data) {
+  housekeeping_ = data;
+  if (periodic_hk_) {
+    sendHousekeeping();
+  }
+}
 
-void SpaceCan::reply(SPACECAN_SERVICE service) {
-  CanMsg msg{};
-  msg.id = static_cast<uint16_t>(CAN_MSG_ID::REPLY) + node_id;
-  msg.len = 2;
-  const auto svc = static_cast<uint16_t>(service);
-  msg.data[0] = static_cast<uint8_t>(svc >> 8);
-  msg.data[1] = static_cast<uint8_t>(svc);
-  write(&msg);
+bool SpaceCan::sendPacket(SPACECAN_SERVICE service, const uint8_t *data,
+                          size_t len) {
+  uint8_t packet[3 + HK_DATA_LEN]; // the housekeeping report is the longest
+  if (len > sizeof packet - 2) {
+    return false;
+  }
+  packet[0] = static_cast<uint8_t>(static_cast<uint16_t>(service) >> 8);
+  packet[1] = static_cast<uint8_t>(service);
+  for (size_t i = 0; i < len; ++i) {
+    packet[2 + i] = data[i];
+  }
+  for (uint8_t n = 0; n < spacecan_frame_count(2 + len); ++n) {
+    CanMsg msg{};
+    msg.id = static_cast<uint16_t>(CAN_MSG_ID::REPLY) + node_id;
+    msg.len = spacecan_frame(packet, 2 + len, n, msg.data);
+    if (write(&msg) != 0) {
+      return false; // the rest is useless without this frame
+    }
+  }
+  return true;
 }
 
 void SpaceCan::sendHousekeeping() {
-  CanMsg msg{};
-  msg.id = static_cast<uint16_t>(CAN_MSG_ID::REPLY) + node_id;
-  msg.len = 8;
-  const auto svc =
-      static_cast<uint16_t>(SPACECAN_SERVICE::REP_SINGLE_HOUSEKEEPING);
-  msg.data[0] = static_cast<uint8_t>(svc >> 8);
-  msg.data[1] = static_cast<uint8_t>(svc);
-  msg.data[2] = static_cast<uint8_t>(housekeeping_.bus_mv);
-  msg.data[3] = static_cast<uint8_t>(housekeeping_.bus_mv >> 8);
-  msg.data[4] = static_cast<uint8_t>(housekeeping_.current_ma);
-  msg.data[5] = static_cast<uint8_t>(housekeeping_.current_ma >> 8);
-  msg.data[6] = housekeeping_.mode;
-  uint8_t flags = static_cast<uint8_t>(housekeeping_.flags & ~HK_REDUNDANT_BUS);
-  if (current_bus_ == redundant_hfdcan_bus_) {
-    flags |= HK_REDUNDANT_BUS;
+  HouseKeepingData hk = housekeeping_;
+  if (onRedundantBus()) {
+    hk.flags |= HK_REDUNDANT_BUS;
   }
-  msg.data[7] = flags;
-  write(&msg);
+  uint8_t encoded[HK_DATA_LEN];
+  hk_encode(hk, encoded);
+  uint8_t data[1 + HK_DATA_LEN] = {HK_REPORT_ID};
+  for (size_t i = 0; i < HK_DATA_LEN; ++i) {
+    data[1 + i] = encoded[i];
+  }
+  sendPacket(SPACECAN_SERVICE::REP_SINGLE_HOUSEKEEPING, data, sizeof data);
 }
 
 void SpaceCan::handleMessage(const CanMsg *msg) {
-  switch (static_cast<CAN_MSG_ID>(msg->id)) {
-  case CAN_MSG_ID::HEARTBEAT:
-    // already handled in handleRxInterrupt()
-    break;
-  case CAN_MSG_ID::SYNC:
-    if (periodic_hk_) {
-      sendHousekeeping();
-    }
-    break;
-  case CAN_MSG_ID::SCET_TIME:
-    // ignore for now
-    break;
-  case CAN_MSG_ID::UTC_TIME:
-    // ignore for now
-    break;
-  default:
-    break;
-  }
-
-  // Only our own REQUEST carries a service; we send REPLYs, never receive them
+  // HEARTBEAT is handled in handleRxInterrupt(); SYNC and the time messages
+  // are not used. Only our own REQUEST carries a service.
+  // Request frame: [frames - 1, index, service, subtype, args...]
   if (msg->id != static_cast<uint16_t>(CAN_MSG_ID::REQUEST) + node_id ||
-      msg->len < 2) {
+      msg->len < SPACECAN_HEADER_LEN + 2 || msg->data[1] != 0) {
     return;
   }
-  switch (static_cast<SPACECAN_SERVICE>(msg->data[0] << 8 | msg->data[1])) {
+  const uint8_t *request = &msg->data[SPACECAN_HEADER_LEN]; // service, subtype
+  const uint8_t *args = request + 2;
+  const size_t arg_count = msg->len - SPACECAN_HEADER_LEN - 2;
+  // single-frame requests only (up to 4 argument bytes), which covers
+  // Table 7. Reassemble frames if a longer request is ever added.
+  const bool single_frame = msg->data[0] == 0;
+  // Housekeeping requests list report ids: [count, id...]. We have one report.
+  const bool our_report =
+      arg_count == 2 && args[0] == 1 && args[1] == HK_REPORT_ID;
+
+  const auto service =
+      static_cast<SPACECAN_SERVICE>(request[0] << 8 | request[1]);
+  bool accepted = false;
+  switch (service) {
   case SPACECAN_SERVICE::ENABLE_PERIODIC_HOUSEKEEPING:
-    periodic_hk_ = true;
-    reply(SPACECAN_SERVICE::REP_SUCCESS);
-    break;
   case SPACECAN_SERVICE::DISABLE_PERIODIC_HOUSEKEEPING:
-    periodic_hk_ = false;
-    reply(SPACECAN_SERVICE::REP_SUCCESS);
-    break;
   case SPACECAN_SERVICE::REQUEST_SINGLE_HOUSEKEEPING:
-    sendHousekeeping();
-    break;
-  case SPACECAN_SERVICE::PERFORM_FUNCTION:
-    // TODO: PREP_PCB_POWER_OFF and SAFE_SPACECRAFT (function ID in data[2])
+    accepted = single_frame && our_report;
     break;
   case SPACECAN_SERVICE::CONNECTION_TEST:
-    reply(SPACECAN_SERVICE::REP_CONNECTION_TEST);
+    accepted = single_frame;
     break;
+  case SPACECAN_SERVICE::PERFORM_FUNCTION:
+    // TODO: PREP_PCB_POWER_OFF and SAFE_SPACECRAFT (function ID in args[0])
   case SPACECAN_SERVICE::REQUEST_PARAMETER_REPORT:
     // TODO: reply REP_PARAMETER_REPORT with the parameters
-    break;
   default:
     break;
   }
+  if (!accepted) {
+    sendPacket(SPACECAN_SERVICE::REP_REJECTED, request, 2);
+    return;
+  }
+
+  // Same order as LibreCube's responder: accepted, result, done
+  sendPacket(SPACECAN_SERVICE::REP_ACCEPTED, request, 2);
+  if (service == SPACECAN_SERVICE::ENABLE_PERIODIC_HOUSEKEEPING) {
+    periodic_hk_ = true;
+  } else if (service == SPACECAN_SERVICE::DISABLE_PERIODIC_HOUSEKEEPING) {
+    periodic_hk_ = false;
+  } else if (service == SPACECAN_SERVICE::REQUEST_SINGLE_HOUSEKEEPING) {
+    sendHousekeeping();
+  } else {
+    sendPacket(SPACECAN_SERVICE::REP_CONNECTION_TEST, nullptr, 0);
+  }
+  sendPacket(SPACECAN_SERVICE::REP_SUCCESS, request, 2);
 }
 
 void SpaceCan::handleRxInterrupt() {

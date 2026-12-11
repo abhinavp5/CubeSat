@@ -1,0 +1,18 @@
+{
+  "node_id": 5,
+  "comment": "Pentacube services for the OBC, in LibreCube SpaceCAN format. Load with services.from_file('services_pentacube.json', node_id=5). Must match App/drivers/Inc/HousekeepingPacket.h.",
+  "parameters": [
+    {"parameter_id": 1, "parameter_name": "uptime_s", "encoding": "u32", "value": 0, "comment": "seconds since boot; going back to 0 means the board reset"},
+    {"parameter_id": 2, "parameter_name": "bus_mv", "encoding": "u16", "value": 0, "comment": "INA226 U13 bus voltage, mV (CM4 5V rail)"},
+    {"parameter_id": 3, "parameter_name": "current_ma", "encoding": "i16", "value": 0, "comment": "INA226 current, mA"},
+    {"parameter_id": 4, "parameter_name": "gimbal_ddeg", "encoding": "i16", "value": 0, "comment": "gimbal offset from home, 0.1 deg"},
+    {"parameter_id": 5, "parameter_name": "images_saved", "encoding": "u16", "value": 0, "comment": "images written to flash since boot"},
+    {"parameter_id": 6, "parameter_name": "storage_used_pct", "encoding": "u8", "value": 0, "comment": "flash used, 0-100"},
+    {"parameter_id": 7, "parameter_name": "gimbal_state", "encoding": "u8", "value": 0, "comment": "0 off, 1 running, 2 paused, 3 fault"},
+    {"parameter_id": 8, "parameter_name": "flags", "encoding": "u8", "value": 0, "comment": "bit 0 on redundant CAN bus, 1 overcurrent, 2 storage full, 3 gimbal fault, 4 INA226 failed, 5 no valid ADCS data in the last second, 6 flash not mounted, 7 last image failed"}
+  ],
+  "housekeeping_reports": [
+    {"report_id": 1, "comment": "sent once a second while enabled", "interval": 1, "enabled": false, "parameter_ids": [1, 2, 3, 4, 5, 6, 7, 8]}
+  ],
+  "functions": []
+}

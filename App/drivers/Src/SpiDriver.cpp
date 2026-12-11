@@ -59,18 +59,25 @@ bool init_dma(DMA_HandleTypeDef &h, DMA_Channel_TypeDef *channel,
   return true;
 }
 
+// Completion callbacks for the fixed-length slave receive
+void slave_dma_done(DMA_HandleTypeDef *h) {
+  if (SPI *spi = SPI::from_hal(static_cast<SPI_HandleTypeDef *>(h->Parent))) {
+    spi->isr_rx();
+  }
+}
+
+void slave_dma_error(DMA_HandleTypeDef *h) {
+  if (SPI *spi = SPI::from_hal(static_cast<SPI_HandleTypeDef *>(h->Parent))) {
+    spi->isr_error();
+  }
+}
+
 } // namespace
 
 // Imported CubeMX code, Platform/STM32G474VET3/Src/spi.c
 extern "C" {
 SPI_HandleTypeDef *SPI_init(SPI_TypeDef *inst, uint32_t baudrate);
 void HAL_SPI_MspInit_custom(SPI_TypeDef *inst, Pin pin, uint8_t af);
-
-void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi) {
-  if (SPI *spi = SPI::from_hal(hspi)) {
-    spi->isr_rx();
-  }
-}
 
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi) {
   if (SPI *spi = SPI::from_hal(hspi)) {
@@ -309,11 +316,23 @@ bool SPI::listen(uint8_t *rx, uint8_t *latest, uint16_t len) {
   return true;
 }
 
+// Not HAL_SPI_Receive_DMA: its completion interrupt waits for BSY to clear,
+// and BSY stays set when a frame gains or loses a clock edge. That blocks every
+// task, the motor loop included, for 100 ms.
 bool SPI::_arm_slave() {
-  if (HAL_SPI_GetState(hal_) != HAL_SPI_STATE_READY) {
+  SPI_TypeDef *spi = hal_->Instance;
+  CLEAR_BIT(spi->CR2, SPI_CR2_RXDMAEN);
+  hdma_rx_.XferCpltCallback = slave_dma_done;
+  hdma_rx_.XferErrorCallback = slave_dma_error;
+  hdma_rx_.XferHalfCpltCallback = nullptr;
+  if (HAL_DMA_Start_IT(&hdma_rx_, reinterpret_cast<uint32_t>(&spi->DR),
+                       reinterpret_cast<uint32_t>(slave_rx_),
+                       slave_len_) != HAL_OK) {
     return false;
   }
-  return HAL_SPI_Receive_DMA(hal_, slave_rx_, slave_len_) == HAL_OK;
+  SET_BIT(spi->CR2, SPI_CR2_RXDMAEN | SPI_CR2_ERRIE);
+  __HAL_SPI_ENABLE(hal_);
+  return true;
 }
 
 bool SPI::take(uint8_t *dst) {
@@ -335,10 +354,7 @@ uint16_t SPI::take_errors() {
 }
 
 void SPI::recover() {
-  if (!slave_ || HAL_SPI_GetState(hal_) != HAL_SPI_STATE_BUSY_RX) {
-    return;
-  }
-  if (HAL_GPIO_ReadPin(cs_.block, cs_.block_mask) != GPIO_PIN_SET) {
+  if (!slave_ || _cs_low()) {
     return;
   }
   // Still waiting for the first clock, or the IRQ is about to finish the frame.
@@ -346,9 +362,20 @@ void SPI::recover() {
   if (left == 0 || left == slave_len_) {
     return;
   }
-  (void)HAL_SPI_Abort(hal_);
   slave_errors_.fetch_add(1, std::memory_order_relaxed);
+  resync();
+}
+
+void SPI::resync() {
+  if (!slave_ || slave_rx_ == nullptr || _cs_low()) {
+    return; // mid-frame: the next call gets it
+  }
+  // slave_reset(), not HAL_SPI_Abort: that waits 100 ms for BSY after a frame
+  // that ended mid-byte, and can leave old bytes in the FIFO.
+  taskENTER_CRITICAL(); // keeps the SPI and DMA interrupts out
+  slave_reset();
   (void)_arm_slave();
+  taskEXIT_CRITICAL();
 }
 
 void SPI::isr_rx() {
@@ -375,6 +402,7 @@ void SPI::isr_error() {
     return;
   }
   slave_errors_.fetch_add(1, std::memory_order_relaxed);
+  slave_reset(); // clears the overrun and the bytes stuck behind it
   (void)_arm_slave();
 }
 
@@ -389,7 +417,11 @@ SPI *SPI::from_hal(SPI_HandleTypeDef *hspi) {
 
 void SPI::irq(uint8_t idx) {
   if (SPI *spi = registry_[idx]) {
-    HAL_SPI_IRQHandler(spi->hal_);
+    if (spi->slave_rx_ != nullptr) {
+      spi->isr_error(); // _arm_slave() only enables the error interrupt
+    } else {
+      HAL_SPI_IRQHandler(spi->hal_);
+    }
   }
 }
 

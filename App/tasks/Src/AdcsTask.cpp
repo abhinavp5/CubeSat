@@ -3,11 +3,15 @@
 #include "TaskCommon.h"
 #include "adcs.h"
 #include "configs.h"
+#include <stdio.h>
 
 namespace {
 void adcsTask(void *argument) {
   config::adcs task_config = *static_cast<config::adcs *>(argument);
-  task_config.adcs->init(*(task_config.queue));
+  while (!task_config.adcs->init(*(task_config.queue))) {
+    printf("ADCS SPI init FAILED (pins taken or DMA setup?), retrying in 3 s\n");
+    vTaskDelay(pdMS_TO_TICKS(3000));
+  }
 
   while (1) {
     task_config.adcs->poll(); // read one packet, publish it to the queue

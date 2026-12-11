@@ -45,7 +45,7 @@ void MX_FDCAN1_Init(uint32_t baudrate) // <-- This line changed when importing
   hfdcan1.Init.ClockDivider = FDCAN_CLOCK_DIV1;
   hfdcan1.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
   hfdcan1.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan1.Init.AutoRetransmission = DISABLE;
+  hfdcan1.Init.AutoRetransmission = ENABLE; // <-- This line changed when importing: a frame that loses arbitration must be resent
   hfdcan1.Init.TransmitPause = DISABLE;
   hfdcan1.Init.ProtocolException = DISABLE;
   // 16 tq per bit, sample point 87.5%. Set before the prescaler, which reads them. // <-- This line changed when importing
@@ -84,7 +84,7 @@ void MX_FDCAN2_Init(uint32_t baudrate) // <-- This line changed when importing
   hfdcan2.Init.ClockDivider = FDCAN_CLOCK_DIV1;
   hfdcan2.Init.FrameFormat = FDCAN_FRAME_CLASSIC;
   hfdcan2.Init.Mode = FDCAN_MODE_NORMAL;
-  hfdcan2.Init.AutoRetransmission = DISABLE;
+  hfdcan2.Init.AutoRetransmission = ENABLE; // <-- This line changed when importing: a frame that loses arbitration must be resent
   hfdcan2.Init.TransmitPause = DISABLE;
   hfdcan2.Init.ProtocolException = DISABLE;
   // 16 tq per bit, sample point 87.5%. Set before the prescaler, which reads them. // <-- This line changed when importing

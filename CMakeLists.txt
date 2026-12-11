@@ -97,6 +97,13 @@ if(NOT GIMBAL_TEST_NUMBER MATCHES "^[0-9]+$")
         "GIMBAL_TEST_NUMBER must be an integer, got '${GIMBAL_TEST_NUMBER}'")
 endif()
 message(STATUS "GIMBAL_TEST_NUMBER: ${GIMBAL_TEST_NUMBER}")
+
+# Which board the image is for; picks the pins in App/board_pins.h
+set(TEST_MODE PCB CACHE STRING "PCB or NUCLEO (App/test_config.h)")
+if(NOT TEST_MODE MATCHES "^(PCB|NUCLEO)$")
+    message(FATAL_ERROR "TEST_MODE must be PCB or NUCLEO, got '${TEST_MODE}'")
+endif()
+message(STATUS "TEST_MODE: ${TEST_MODE}")
 if(NOT GIMBAL_TEST_NUMBER EQUAL 0)
     target_sources(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/bench_tests.cpp
@@ -148,6 +155,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
     GIMBAL_TEST_NUMBER=${GIMBAL_TEST_NUMBER}
+    TEST_MODE=${TEST_MODE}
 )
 
 #disable exceptions and RTTI for C++, ad 

@@ -2,22 +2,9 @@
 #define SPACE_CAN_CONFIG_H
 
 #include "FreeRTOS.h"
+#include "HousekeepingPacket.h"
 #include "queue.h"
 #include <cstdint>
-
-struct HouseKeepingData {
-  uint16_t bus_mv;    // INA226 VBUS, little-endian on the wire
-  int16_t current_ma; // INA226 shunt current, signed
-  uint8_t mode;       // HAB_OPERATIONAL_MODE
-  uint8_t flags;
-};
-
-// Housekeeping flags
-constexpr uint8_t HK_REDUNDANT_BUS = 1u << 0;
-constexpr uint8_t HK_OVERCURRENT = 1u << 1;
-constexpr uint8_t HK_STORAGE_FULL = 1u << 2;
-constexpr uint8_t HK_GIMBAL_SLIP = 1u << 3;
-constexpr uint8_t HK_INA226_FAIL = 1u << 4;
 
 enum class CAN_ID_TYPE {
   OBC = 0x01,
@@ -49,8 +36,8 @@ enum class HAB_OPERATIONAL_MODE {
   RF_TEST           // radios only, Pentacube state not specified
 };
 
-// Table 7 services: value = service << 8 | subtype, the first two payload
-// bytes of a REQUEST/REPLY, so switch on (data[0] << 8 | data[1])
+// Table 7 services: value = service << 8 | subtype, the first two bytes of a
+// packet (HousekeepingPacket.h), after the 2-byte frame header
 enum class SPACECAN_SERVICE : uint16_t {
   ENABLE_PERIODIC_HOUSEKEEPING = 0x0305,  // 3,5
   DISABLE_PERIODIC_HOUSEKEEPING = 0x0306, // 3,6
@@ -58,8 +45,10 @@ enum class SPACECAN_SERVICE : uint16_t {
   PERFORM_FUNCTION = 0x0801,              // 8,1, function ID in data[2]
   CONNECTION_TEST = 0x1101,               // 17,1
   REQUEST_PARAMETER_REPORT = 0x1401,      // 20,1
-  // Replies
-  REP_SUCCESS = 0x0107,             // 1,7
+  // Replies. The 1,x ones carry the service and subtype they answer
+  REP_ACCEPTED = 0x0101,            // 1,1 sent first, then the result, then 1,7
+  REP_REJECTED = 0x0102,            // 1,2 bad or not implemented
+  REP_SUCCESS = 0x0107,             // 1,7 done
   REP_SINGLE_HOUSEKEEPING = 0x0319, // 3,25
   REP_CONNECTION_TEST = 0x1102,     // 17,2
   REP_PARAMETER_REPORT = 0x1402     // 20,2
