@@ -433,10 +433,11 @@ function imageLine(text) { // true if `text` was a reply to `l` or `d`
 
 function imageTick() { // give up on replies that never come
   const now = Date.now();
-  if (listing && now - listing.at > 4000) {
+  // 20 s: the board's console can be starved ~14 s while it saves an image
+  if (listing && now - listing.at > 20000) {
     listing = null; listError = "The board didn't answer. It needs the firmware with the l and d commands (flight, or test 4, 7 or 10)."; next();
   }
-  if (xfer && now - xfer.at > 5000) finish(port ? "The download stopped." : "The board disconnected.");
+  if (xfer && now - xfer.at > 20000) finish(port ? "The download stopped." : "The board disconnected.");
   if (xfer) { drawCard(xfer.im); drawGallery(); }
 }
 

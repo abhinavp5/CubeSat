@@ -187,21 +187,6 @@ void writeToFlashTask(void *arg) {
     if (xQueueReceive(args.link->chunks, &msg, portMAX_DELAY) != pdTRUE) {
       continue;
     }
-    // TEMP timing: which step stalls the writer past the 8-chunk queue
-    struct SlowStep {
-      TickType_t t0 = xTaskGetTickCount();
-      uint8_t kind;
-      const uint32_t &bytes;
-      ~SlowStep() {
-        const TickType_t dt = xTaskGetTickCount() - t0;
-        if (dt > pdMS_TO_TICKS(40)) {
-          printf("slow %s %lu ms at %lu B\n",
-                 kind == 0 ? "start" : kind == 1 ? "write" : "end",
-                 static_cast<unsigned long>(dt),
-                 static_cast<unsigned long>(bytes));
-        }
-      }
-    } slow{xTaskGetTickCount(), msg.kind, image_bytes};
     if (msg.kind == ImageMsg::Start) {
       if (open && !fresh) { // previous image never got its End
         lfs_file_close(&flash_fs(), &img.file);

@@ -552,8 +552,11 @@ void consoleTask(void *arg) {
   printHelp();
   for (;;) {
     char ch;
-    // While sending a file, one line per pass, so `s` still works at once
-    if (debug_uart_getc(ch, flash_dump_step() ? 0 : pdMS_TO_TICKS(10))) {
+    // While sending a file, one line per pass, so `s` still works at once.
+    // No echo then: an echoed character lands at the start of the next hex
+    // line and corrupts the download.
+    const bool sending = flash_dump_step();
+    if (debug_uart_getc(ch, sending ? 0 : pdMS_TO_TICKS(10))) {
       if (ch == '\r' || ch == '\n') {
         if (len > 0) {
           line[len] = '\0';
@@ -576,12 +579,16 @@ void consoleTask(void *arg) {
         }
       } else if ((ch == '\b' || ch == 0x7F) && len > 0) {
         --len;
-        printf("\b \b");
-        fflush(stdout);
+        if (!sending) {
+          printf("\b \b");
+          fflush(stdout);
+        }
       } else if (len < sizeof line - 1 && ch >= ' ') {
         line[len++] = ch;
-        printf("%c", ch);
-        fflush(stdout);
+        if (!sending) {
+          printf("%c", ch);
+          fflush(stdout);
+        }
       }
     }
     const TickType_t now = xTaskGetTickCount();

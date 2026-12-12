@@ -25,7 +25,10 @@ TaskHandle_t createAdcsTask(Adcs *adcs, QueueHandle_t *queue) {
   // static: the task reads it after this function has returned
   static config::adcs task_config{adcs, queue};
 
+  // +2, level with the flash writer: below it, image saves starved this task
+  // (2 frames in 15 s) and the gimbal lost the attitude. One 40-byte check
+  // every 10 ms.
   xTaskCreate(adcsTask, "Adcs Spi Task", 512, &task_config,
-              tasks::DEFAULT_PRIORITY + 1, &handle);
+              tasks::DEFAULT_PRIORITY + 2, &handle);
   return handle;
 }

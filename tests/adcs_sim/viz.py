@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Serial bridge for the tilt cube. Stdlib only.
 
-    python3 tests/adcs_sim/viz.py [/dev/cu.usbmodem101]
-    cd tests/adcs_sim/web && npm run dev
+    ./demo.sh [/dev/cu.usbmodem101]   # this + the web app + tools/console.html
 """
 import json
 import os
