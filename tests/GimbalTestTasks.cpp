@@ -1,18 +1,15 @@
 #include "GimbalTestTasks.h"
 #include "DebugUart.h"
-#include "GimbalAxis.h"
 #include "GimbalShared.h"
 #include "TaskCommon.h"
 #include <atomic>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 namespace {
 
 constexpr float kRadToDeg = 57.2957795f;
-constexpr float kDegToRad = 0.0174532925f;
 
 // Test 3 commands, set by the console, used by the open-loop task
 std::atomic<float> ol_velocity{
@@ -47,19 +44,6 @@ const char *fmt(char *buf, size_t n, float v, int decimals = 2) {
   return buf;
 }
 
-const char *modeName(uint8_t m) {
-  switch (m) {
-  case 0:
-    return "OpenLoop";
-  case 1:
-    return "Monitor";
-  case 2:
-    return "Correct";
-  default:
-    return "?";
-  }
-}
-
 // ---------------------------------------------------------------- Test 2 --
 void encoderTestTask(void *argument) {
   const EncoderTestTaskConfig &cfg =
@@ -80,7 +64,6 @@ void encoderTestTask(void *argument) {
     st.angle_rad.store(s.radians());
     st.raw.store(s.angle);
     st.enc_status.store(s.status);
-    st.magnet_ok.store(s.magnet_ok);
     st.samples.fetch_add(1);
     vTaskDelay(pdMS_TO_TICKS(30)); // 200 Hz is plenty for printing
   }
@@ -413,23 +396,17 @@ void printHelp(int test) {
   printf("\n=== Gimbal Test %d ===\n", test);
   if (test == 2) {
     printf("Prints both encoders 5x per second. Turn the shafts by hand.\n");
-  } else if (test == 3) {
+  } else {
     printf("v <rad/s>  spin speed (6.28 = 1 rev/s, negative = reverse)\n");
     printf("u <volts>  field strength (default 1.0, max %d)\n",
            static_cast<int>(kMaxTestVolts));
     printf("s          stop (speed 0)\n");
-  } else {
-    printf("x / y      choose the axis the next commands apply to\n");
-    printf("t <deg>    target angle for that axis\n");
-    printf("m <0|1|2>  mode: 0 OpenLoop, 1 Monitor, 2 Correct\n");
-    printf("z          make the current position 0 deg\n");
-    printf("l          start/stop fast log (50 Hz CSV) for step response\n");
   }
   printf("q          pause/resume status printing\n");
   printf("h          this help\n\n");
 }
 
-void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
+void handleLine(int test, char *line, bool &quiet) {
   // skip leading spaces
   while (*line == ' ') {
     ++line;
@@ -476,45 +453,6 @@ void handleLine(int test, char *line, int &axis, bool &fast_log, bool &quiet) {
     }
   }
 
-  if (test == 4) {
-    if (cmd == 'x' || cmd == 'y') {
-      axis = (cmd == 'x') ? gimbal::kAxisX : gimbal::kAxisY;
-      printf("axis %c selected\n", cmd == 'x' ? 'X' : 'Y');
-      return;
-    }
-    if (cmd == 't') {
-      // Accept 0..360 as well as -180..180
-      float deg = strtof(arg, nullptr);
-      if (deg > 180.0f) {
-        deg -= 360.0f;
-      }
-      gimbal::target_rad[axis].store(deg * kDegToRad);
-      printf("axis %c target = %s deg\n", axis == 0 ? 'X' : 'Y',
-             fmt(b1, sizeof b1, deg));
-      return;
-    }
-    if (cmd == 'm') {
-      const long m = strtol(arg, nullptr, 10);
-      if (m >= 0 && m <= 2) {
-        gimbal::mode_request[axis].store(static_cast<uint8_t>(m));
-        printf("axis %c mode = %s\n", axis == 0 ? 'X' : 'Y',
-               modeName(static_cast<uint8_t>(m)));
-      }
-      return;
-    }
-    if (cmd == 'z') {
-      gimbal::zero_request[axis].store(true);
-      printf("axis %c: current position is now 0 deg\n", axis == 0 ? 'X' : 'Y');
-      return;
-    }
-    if (cmd == 'l') {
-      fast_log = !fast_log;
-      if (fast_log) {
-        printf("LOG,ms,axis,target_deg,angle_deg\n");
-      }
-      return;
-    }
-  }
   printf("unknown command (h for help)\n");
 }
 
@@ -533,28 +471,11 @@ void printStatus(int test) {
              static_cast<unsigned long>(st.i2c_errors.load()),
              i == 0 ? "  |  " : "\n");
     }
-  } else if (test == 3) {
+  } else {
     printf("velocity %s rad/s (%s rev/s)  volts %s V\n",
            fmt(b1, sizeof b1, ol_velocity.load()),
            fmt(b2, sizeof b2, ol_velocity.load() / 6.28318531f),
            fmt(b3, sizeof b3, ol_volts.load()));
-  } else {
-    for (int i = 0; i < gimbal::kAxisCount; ++i) {
-      const gimbal::AxisStatus &st = gimbal::status[i];
-      if (!st.calibrated.load()) {
-        printf("%c: not calibrated%s", i == 0 ? 'X' : 'Y',
-               i == 0 ? "  |  " : "\n");
-        continue;
-      }
-      printf("%c: %s  target %s  angle %s  err %s deg  slips %lu%s%s%s",
-             i == 0 ? 'X' : 'Y', modeName(st.mode.load()),
-             fmt(b1, sizeof b1, gimbal::target_rad[i].load() * kRadToDeg),
-             fmt(b2, sizeof b2, st.angle_rad.load() * kRadToDeg),
-             fmt(b3, sizeof b3, st.error_rad.load() * kRadToDeg),
-             static_cast<unsigned long>(st.slips.load()),
-             st.slipped.load() ? " SLIPPED" : "",
-             st.magnet_ok.load() ? "" : " NO MAGNET", i == 0 ? "  |  " : "\n");
-    }
   }
 }
 
@@ -565,11 +486,8 @@ void consoleTask(void *argument) {
 
   char line[32];
   size_t len = 0;
-  int axis = gimbal::kAxisX;
-  bool fast_log = false;
   bool quiet = false;
   TickType_t next_status = xTaskGetTickCount();
-  TickType_t next_log = next_status;
 
   while (1) {
     char c;
@@ -578,7 +496,7 @@ void consoleTask(void *argument) {
         if (len > 0) {
           printf("\n");
           line[len] = '\0';
-          handleLine(test, line, axis, fast_log, quiet);
+          handleLine(test, line, quiet);
           len = 0;
         }
       } else if (c == '\b' || c == 0x7F) { // backspace
@@ -595,15 +513,7 @@ void consoleTask(void *argument) {
     }
 
     const TickType_t now = xTaskGetTickCount();
-    if (fast_log && test == 4 && now >= next_log) {
-      next_log = now + pdMS_TO_TICKS(20); // 50 Hz
-      char b1[16], b2[16];
-      const gimbal::AxisStatus &st = gimbal::status[axis];
-      printf("LOG,%lu,%c,%s,%s\n", static_cast<unsigned long>(now),
-             axis == 0 ? 'X' : 'Y',
-             fmt(b1, sizeof b1, gimbal::target_rad[axis].load() * kRadToDeg),
-             fmt(b2, sizeof b2, st.angle_rad.load() * kRadToDeg));
-    } else if (!fast_log && now >= next_status) {
+    if (now >= next_status) {
       next_status =
           now + pdMS_TO_TICKS(1000); // 1hz - change to adjust display speed
       if (cfg.led) {

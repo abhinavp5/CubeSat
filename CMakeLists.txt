@@ -46,16 +46,17 @@ add_subdirectory(cmake/stm32cubemx)
 
 # Startup is ours (Rivanna3S pattern): main() is App/startup.cpp and I2C/SPI
 # are set up at runtime by the imported CubeMX code in Platform/STM32G474VET3,
-# so drop CubeMX's main.c / i2c.c / spi.c / tim.c. Filtering survives CubeMX
+# so drop CubeMX's main.c / i2c.c / spi.c / tim.c / fdcan.c. Filtering survives CubeMX
 # regeneration.
 get_target_property(PROJECT_SOURCES ${CMAKE_PROJECT_NAME} SOURCES)
-list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|spi|tim)\\.c$")
+list(FILTER PROJECT_SOURCES EXCLUDE REGEX "Core/Src/(main|i2c|spi|tim|fdcan)\\.c$")
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES SOURCES "${PROJECT_SOURCES}")
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Platform/STM32G474VET3/Src/startup_init.c
     Platform/STM32G474VET3/Src/i2c.c
     Platform/STM32G474VET3/Src/spi.c
     Platform/STM32G474VET3/Src/tim.c
+    Platform/STM32G474VET3/Src/fdcan.c
 )
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE Platform/STM32G474VET3/Inc)
 
@@ -86,6 +87,34 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     ${APP_SOURCES}
 )
+
+# Bench tests live in tests/ and stay out of a flight image. Reconfigure to
+# switch: cmake --preset Debug -DGIMBAL_TEST_NUMBER=6
+set(GIMBAL_TEST_NUMBER 0 CACHE STRING
+    "0 = flight. 1-7, 9-12 = one bench test (list in App/test_config.h)")
+if(NOT GIMBAL_TEST_NUMBER MATCHES "^[0-9]+$")
+    message(FATAL_ERROR
+        "GIMBAL_TEST_NUMBER must be an integer, got '${GIMBAL_TEST_NUMBER}'")
+endif()
+message(STATUS "GIMBAL_TEST_NUMBER: ${GIMBAL_TEST_NUMBER}")
+
+# Which board the image is for; picks the pins in App/board_pins.h
+set(TEST_MODE PCB CACHE STRING "PCB or NUCLEO (App/test_config.h)")
+if(NOT TEST_MODE MATCHES "^(PCB|NUCLEO)$")
+    message(FATAL_ERROR "TEST_MODE must be PCB or NUCLEO, got '${TEST_MODE}'")
+endif()
+message(STATUS "TEST_MODE: ${TEST_MODE}")
+if(NOT GIMBAL_TEST_NUMBER EQUAL 0)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/bench_tests.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/GimbalTestTasks.cpp
+    )
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE tests)
+    if(GIMBAL_TEST_NUMBER EQUAL 11)
+        target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/ImageTransferTest/Spi2TestRev.cpp)
+    endif()
+endif()
 
 # TinyUSB (git submodule): device stack + CDC class + STM32 FS driver only.
 # Config lives in App/drivers/Inc/tusb_config.h.
@@ -125,6 +154,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    GIMBAL_TEST_NUMBER=${GIMBAL_TEST_NUMBER}
+    TEST_MODE=${TEST_MODE}
 )
 
 #disable exceptions and RTTI for C++, ad 

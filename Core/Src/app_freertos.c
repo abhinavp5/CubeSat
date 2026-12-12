@@ -69,10 +69,14 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
 void vApplicationMallocFailedHook(void);
 
 /* USER CODE BEGIN 4 */
+/* Printed by the housekeeping task: printing from the hook isn't safe */
+const char *volatile g_stack_overflow_task = NULL;
+
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName) {
   /* Run time stack overflow checking is performed if
   configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
   called if a stack overflow is detected. */
+  g_stack_overflow_task = (const char *)pcTaskName;
 }
 /* USER CODE END 4 */
 
@@ -142,10 +146,10 @@ void StartDefaultTask(void *argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
   app_main();
-  /* Infinite loop */
-  for (;;) {
-    osDelay(1);
-  }
+  /* Nothing left to do: delete this task so it stops waking every tick
+     and its 4 KB stack goes back to the heap. Anything app_main() hands
+     to other tasks must be static, not on this stack. */
+  osThreadExit();
   /* USER CODE END StartDefaultTask */
 }
 

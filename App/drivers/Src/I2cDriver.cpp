@@ -139,8 +139,8 @@ bool I2C::write(uint8_t slave_address, uint8_t *tx_data, uint16_t data_len) {
     return false;
   }
 
-  return HAL_I2C_Master_Transmit(hal_, (slave_address << 1), tx_data, data_len,
-                                 timeoutMS) == HAL_OK;
+  return polled_ok(HAL_I2C_Master_Transmit(hal_, (slave_address << 1), tx_data,
+                                           data_len, timeoutMS));
 }
 
 bool I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {
@@ -148,8 +148,19 @@ bool I2C::read(uint8_t slave_address, uint8_t *rx_data, uint16_t data_len) {
     return false;
   }
 
-  return HAL_I2C_Master_Receive(hal_, (slave_address << 1), rx_data, data_len,
-                                timeoutMS) == HAL_OK;
+  return polled_ok(HAL_I2C_Master_Receive(hal_, (slave_address << 1), rx_data,
+                                          data_len, timeoutMS));
+}
+
+// A timed-out transfer leaves the peripheral BUSY and every later call fails
+// (INA226 read 0 mV for good after one image save). PE off/on is the G4's
+// software reset of the I2C state machine and flags.
+bool I2C::polled_ok(HAL_StatusTypeDef status) {
+  if (status != HAL_OK) {
+    __HAL_I2C_DISABLE(hal_);
+    __HAL_I2C_ENABLE(hal_);
+  }
+  return status == HAL_OK;
 }
 
 bool I2C::start_transfer(uint8_t slave_address, uint16_t reg,

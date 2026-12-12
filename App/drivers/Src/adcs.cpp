@@ -1,13 +1,15 @@
 #include "adcs.h"
-#include "SpiDriver.h"
 
 Adcs::Adcs(Pin MISO, Pin MOSI, Pin SCLK, Pin CS)
     : spi_(MISO, MOSI, SCLK, CS), intialized_(false) {}
 
 bool Adcs::init(QueueHandle_t &adcs_write_queue) {
   sample_queue_ = adcs_write_queue;
-  intialized_ = spi_.init();
-  return intialized_;
+  if (!spi_.listen(rx_, held_, sizeof(rx_adcs_packet))) {
+    return false;
+  }
+  intialized_ = true;
+  return true;
 }
 
 uint16_t Adcs::calculate_crc16_ccitt(const uint8_t *data, size_t length) const {
@@ -29,47 +31,44 @@ uint16_t Adcs::calculate_crc16_ccitt(const uint8_t *data, size_t length) const {
   return calculated_crc;
 }
 
+// CRC only: status is checked by poll() so it can count INVALID frames.
 bool Adcs::_validate_adcs_frame(const rx_adcs_packet &packet) {
-  if (packet.sync != 0xA5 || (packet.status & 0x01u) != 0) {
-    return false;
-  }
-  uint16_t calculated_crc =
-      calculate_crc16_ccitt(reinterpret_cast<const uint8_t *>(&packet),
-                            sizeof(packet) - sizeof(packet.crc));
-  return calculated_crc == packet.crc;
+  return calculate_crc16_ccitt(reinterpret_cast<const uint8_t *>(&packet),
+                               offsetof(rx_adcs_packet, crc)) == packet.crc;
 }
 
 bool Adcs::poll() {
   if (!intialized_) {
     return false;
   }
-  rx_adcs_packet pkt{};
-  uint8_t tx[sizeof(rx_adcs_packet)];
-  for (uint8_t &byte : tx) {
-    byte = 0xFF;
+  spi_.recover();
+  const uint16_t bus_err = spi_.take_errors();
+  if (bus_err != 0) {
+    bad += bus_err;
+    spi_fail += bus_err;
   }
-  if (!spi_.read(tx, reinterpret_cast<uint8_t *>(&pkt),
-                 sizeof(rx_adcs_packet))) {
-    ++bad;
-    ++spi_fail;
-    xQueueReset(sample_queue_);
+  rx_adcs_packet pkt{};
+  if (!spi_.take(reinterpret_cast<uint8_t *>(&pkt))) {
     return false;
   }
   last_raw = pkt;
-  if (!_validate_adcs_frame(pkt)) {
+  const bool crc_ok = _validate_adcs_frame(pkt);
+  if (!crc_ok || (pkt.status & 0x01u) == 0) {
     ++bad;
-    if (pkt.sync == 0xA5 && (pkt.status & 0x01u) != 0) {
+    if (crc_ok) {
       ++stale;
+    } else {
+      spi_.resync(); // may be shifted by stray bytes: start clean
     }
     xQueueReset(sample_queue_);
     return false; // TODO: add some more detailed error handling
   }
   // Formating the new sample -- Only things that matter
-  latest_sample_.timestamp = pkt.timestamp;
-  latest_sample_.quaternion[0] = pkt.quaternion[0];
-  latest_sample_.quaternion[1] = pkt.quaternion[1];
-  latest_sample_.quaternion[2] = pkt.quaternion[2];
-  latest_sample_.quaternion[3] = pkt.quaternion[3];
+  latest_sample_.timestamp = pkt.time_ms;
+  latest_sample_.quaternion[0] = pkt.q[0];
+  latest_sample_.quaternion[1] = pkt.q[1];
+  latest_sample_.quaternion[2] = pkt.q[2];
+  latest_sample_.quaternion[3] = pkt.q[3];
   latest_sample_.gyro[0] = pkt.gyro[0];
   latest_sample_.gyro[1] = pkt.gyro[1];
   latest_sample_.gyro[2] = pkt.gyro[2];

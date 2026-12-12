@@ -7,7 +7,6 @@
 //
 //   Test 2  createEncoderTestTask (one per encoder) + createConsoleTask
 //   Test 3  createOpenLoopTestTask                  + createConsoleTask
-//   Test 4  createGimbalAxisTask (one per axis)     + createConsoleTask
 //   Test 5  createSweepTestTask (one per axis, no console: serial + LED)
 
 
@@ -29,7 +28,7 @@ struct OpenLoopTestTaskConfig {
 };
 
 struct ConsoleTaskConfig {
-  int test_number; // 2, 3 or 4
+  int test_number; // 2 or 3
   GPIO *led;       // toggled on every status print; may be nullptr
 };
 

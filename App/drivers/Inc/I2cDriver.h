@@ -47,7 +47,10 @@ private:
   bool _arm_next();
   inline static std::array<I2C *, I2C_INSTANCE_LEN> instance_registry_{
       {nullptr, nullptr, nullptr, nullptr}};
-  static constexpr uint32_t timeoutMS = 25;
+  // Polled transfers time out on the wall clock, and lower-priority callers
+  // get switched out mid-transfer for tens of ms on the 16 MHz CPU
+  static constexpr uint32_t timeoutMS = 250;
+  bool polled_ok(HAL_StatusTypeDef status);
 
 public:
   static constexpr uint32_t ERROR_STATE = UINT32_MAX;

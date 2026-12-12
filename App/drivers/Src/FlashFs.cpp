@@ -9,7 +9,9 @@ SemaphoreHandle_t mutex_ = nullptr;
 lfs_t lfs_;
 uint8_t read_buf_[kFlashFsCacheSize];
 uint8_t prog_buf_[kFlashFsCacheSize];
-uint8_t lookahead_buf_[32]; // 8 blocks per byte: 256 blocks per scan
+// 8 blocks per byte: 512 B covers all 4096 blocks, so one scan (lfs_fs_gc at
+// boot) finds every free block and none runs mid-image
+uint8_t lookahead_buf_[W25Q128::kSize / W25Q128::kSectorSize / 8];
 
 uint32_t addr(lfs_block_t block, lfs_off_t off) {
   return block * W25Q128::kSectorSize + off;
@@ -76,10 +78,14 @@ bool flash_fs_mount(W25Q128 &flash) {
       return false;
     }
   }
-  if (lfs_mount(&lfs_, &cfg_) == 0) {
+  const int err = lfs_mount(&lfs_, &cfg_);
+  if (err == 0) {
     return true;
   }
-  return lfs_format(&lfs_, &cfg_) == 0 && lfs_mount(&lfs_, &cfg_) == 0;
+  // Format only a blank or corrupt chip. An I/O error (a timed-out transfer)
+  // must not wipe the saved images.
+  return err == LFS_ERR_CORRUPT && lfs_format(&lfs_, &cfg_) == 0 &&
+         lfs_mount(&lfs_, &cfg_) == 0;
 }
 
 lfs_t &flash_fs() { return lfs_; }

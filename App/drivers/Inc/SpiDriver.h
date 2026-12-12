@@ -1,9 +1,13 @@
 #ifndef SPI_DRIVER_H
 #define SPI_DRIVER_H
 
+#include "FreeRTOS.h"
 #include "peripheral_map.h"
 #include "pindef.h"
 #include "stm32g4xx_hal.h"
+#include "task.h"
+#include <array>
+#include <atomic>
 #include <bitset>
 #include <stdint.h>
 
@@ -22,8 +26,24 @@ private:
   Pin sclk_;
   Pin cs_;
   bool pulse_cs_per_byte_ = false;
+  uint8_t index_ = 0;
+  uint8_t nss_af_ = 0;
+  bool slave_ = false;
+  uint8_t *slave_rx_ = nullptr;
+  uint8_t *slave_latest_ = nullptr;
+  uint16_t slave_len_ = 0;
+  std::atomic<bool> slave_ready_{false};
+  std::atomic<uint16_t> slave_errors_{0};
+  DMA_HandleTypeDef
+      hdma_rx_{}; // slave_transfer() DMA, DMA2 (see SpiDriver.cpp)
+  DMA_HandleTypeDef hdma_tx_{};
+  TaskHandle_t volatile waiter_ = nullptr; // task blocked in slave_transfer()
+  inline static std::array<SPI *, SPI_INSTANCE_LEN> registry_{};
   bool _validate_spi_pin();
-  static constexpr uint32_t timeoutMS = 25;
+  bool _setup_slave();
+  bool _arm_slave();
+  bool _cs_low();
+  static constexpr uint32_t timeoutMS = 250;
 
 public:
   // spi_prescaler_from_baud() in the imported spi.c assumes a 16 MHz
@@ -41,8 +61,33 @@ public:
   // Call once after SystemClock_Config().
   bool init(uint32_t baudrate = 1000000);
 
+  // Slave mode over DMA. Each chip-select frame is one slave_transfer(): it
+  // waits for CS high before arming, and fails if the frame ends short or
+  // `timeout` ticks pass (portMAX_DELAY waits forever). Any failure calls
+  // slave_reset(), so the next call starts clean on the next CS frame.
+  bool listen();
+  bool slave_transfer(uint8_t *tx, uint8_t *rx, uint16_t len,
+                      TickType_t timeout);
+  // Drops whatever is in flight and empties both FIFOs. Call it after a frame
+  // whose contents were wrong (it may have been longer than len).
+  void slave_reset();
+
+  // Slave mode, fixed-length DMA receive. take() copies the last frame.
+  bool listen(uint8_t *rx, uint8_t *latest, uint16_t len);
+  bool take(uint8_t *dst);
+  uint16_t take_errors();
+  void recover(); // re-arms after a frame that ended short
+  void resync();  // call after a frame with bad contents: drops stray bytes
+
   bool write(uint8_t *tx_data, uint16_t data_len);
   bool read(uint8_t *tx_data, uint8_t *rx_data, uint16_t data_len);
+
+  static SPI *from_hal(SPI_HandleTypeDef *hspi);
+  static void irq(uint8_t idx);
+  static void irq_dma(uint8_t idx, bool tx);
+  void isr_rx();
+  void isr_txrx_done();
+  void isr_error();
 };
 
 #endif /* SPI_DRIVER_H */

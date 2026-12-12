@@ -2,15 +2,18 @@
 
 #include "DebugUart.h"
 #include "TaskCommon.h"
+#include "WriteToFlashTask.h"
+#include "gimbal_hw.h"
 #include <atomic>
 #include <initializer_list>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-// Test 11: 1-axis gimbal control loop. See GimbalControlTask.h and
-// GIMBAL_TESTS.md ("Test 11") for how it works and how to fill it in.
-//if needed, can start this loop by setting motor X and Y's angle through serial terminal
+// 1-axis gimbal control loop. See GimbalControlTask.h and GIMBAL_TESTS.md
+// ("1-axis gimbal") for how it works and how to fill it in.
+// if needed, can start this loop by setting motor X and Y's angle through
+// serial terminal
 namespace gimbal_ctl {
 
 // =============================================================================
@@ -25,23 +28,27 @@ namespace gimbal_ctl {
 // set this to false to run the control loop.
 constexpr bool kSetupMode = false;
 
-constexpr float kNotSet = -1000.0f; // the loop refuses to run while any is unset
+constexpr float kNotSet =
+    -1000.0f; // the loop refuses to run while any is unset
 
 struct MotorSettings {
   const char *name;
-  float home_deg;    // encoder angle (0..360) with the gimbal at home/level
-  int sign;          // +1/-1: makes +offset turn the gimbal the same way on both
-  int dir;           // +1/-1, printed by setup mode
+  float home_deg; // encoder angle (0..360) with the gimbal at home/level
+  int sign;       // +1/-1: makes +offset turn the gimbal the same way on both
+  int dir;        // +1/-1, printed by setup mode
   float elec_offset; // electrical rad, printed by setup mode
 };
 
+// +offset must turn the gimbal the way +pitch tilts the sensor, so that -pitch
+// cancels it. If the gimbal follows the tilt instead, flip BOTH signs.
 //                         name  home_deg  sign  dir  elec_offset
-constexpr MotorSettings kX{"X", 147.4f, +1, 1, 2.0693f};
-constexpr MotorSettings kY{"Y", 336.9f, -1, 1, 0.7271f};
+constexpr MotorSettings kX{"X", 187.5f, -1, -1, 1.5166f};
+constexpr MotorSettings kY{"Y", 262.2f, +1, -1, 0.0363f};
 
 // Limits and tuning (Test 5's gains as a start; tune on the bench)
-constexpr float kMaxOffsetDeg = 90.0f;  // never command beyond home +/- this 
-constexpr float kRateDegS = 60.0f;      // setpoint speed
+constexpr float kMaxOffsetDeg = 75.0f;  // never command beyond home +/- this
+                                        // (hand-swept travel: -80 to +92)
+constexpr float kRateDegS = 70.0f;     // setpoint speed
 constexpr float kMaxDisagreeDeg = 5.0f; // X and Y encoders must agree within
 constexpr float kKp = 4.0f;             // volts per rad of error
 constexpr float kKd = 0.06f;            // volts per rad/s (damping)
@@ -53,43 +60,46 @@ constexpr float kMaxDriveV = 2.0f;      // per motor
 // Capped at kMaxTrimDeg; any new command (> 1 deg change) resets it.
 constexpr bool kUseTrim = true;
 constexpr float kTrimDeadbandDeg = 0.3f; // misses smaller than this are fine
-constexpr float kTrimRate = 2.0f;        // fraction of the miss added per second
-constexpr float kMaxTrimDeg = 5.0f;      // max aim shift
-constexpr bool kAutoStart = true;       // false: wait for `g` on the console
-constexpr bool kUseAdcsInput = false;   // true: offsetFromInput() sets the offset
+constexpr float kTrimRate = 2.0f;    // fraction of the miss added per second
+constexpr float kMaxTrimDeg = 5.0f;  // max aim shift
+constexpr bool kAutoStart = true;    // false: wait for `g` on the console
+constexpr bool kUseAdcsInput = true; // offsetFromInput() sets the offset. No
+                                     // effect when the config has no Adcs
 
 // true:  real gimbal. Both motors on one shaft: one loop on encoder X drives
 //        both, and encoder Y must agree within kMaxDisagreeDeg.
 // false: bench. Motors NOT connected: each motor follows the same offset on
 //        its own encoder, and there is no X/Y agreement check.
-constexpr bool kSharedShaft = false;
+constexpr bool kSharedShaft = true;
 
 // =============================================================================
 //  INPUT FROM THE ADCS (fill in readInput and offsetFromInput)
 // =============================================================================
 
-//struct containing ADCS data that is the input to the gimbal 
+// struct containing ADCS data that is the input to the gimbal
 struct GimbalInput {
-  bool valid = false; //false if there is no ADCS data; true when it holds a real reading
-  uint32_t timestamp_ms = 0; // ADCS time of the sample --> used by the control loop to spot a new sample 
-  float roll_deg = 0.0f; //rotation abt the board's x axis 
-  float pitch_deg = 0.0f; //rotation abt the y-axis 
-  float yaw_deg = 0.0f; //rotation abt the z-axis
+  bool valid = false; // false if there is no ADCS data; true when it holds a
+                      // real reading
+  uint32_t timestamp_ms = 0; // ADCS time of the sample --> used by the control
+                             // loop to spot a new sample
+  float roll_deg = 0.0f;     // rotation abt the board's x axis
+  float pitch_deg = 0.0f;    // rotation abt the y-axis
+  float yaw_deg = 0.0f;      // rotation abt the z-axis
 };
 
-//converts ADCS quaternion attitute data (describing 3D rotation) output to degrees 
+// converts ADCS quaternion attitute data (describing 3D rotation) output to
+// degrees
 void quatToEuler(const float q[4], GimbalInput &in) {
-  // ASSUMES q = {w, x, y, z}. Confirm the order with the ADCS team.
-  const float w = q[0], 
-              x = q[1], 
-              y = q[2], 
-              z = q[3];
+  // q = {w, x, y, z}, per the ADCS team's message (rx_adcs_packet in adcs.h)
+  const float w = q[0], x = q[1], y = q[2], z = q[3];
   const float kDeg = 57.2957795f;
   float sp = 2.0f * (w * y - z * x);
   sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
-  in.roll_deg = atan2f(2.0f * (w * x + y * z), 1.0f - 2.0f * (x * x + y * y)) * kDeg;
+  in.roll_deg =
+      atan2f(2.0f * (w * x + y * z), 1.0f - 2.0f * (x * x + y * y)) * kDeg;
   in.pitch_deg = asinf(sp) * kDeg;
-  in.yaw_deg = atan2f(2.0f * (w * z + x * y), 1.0f - 2.0f * (y * y + z * z)) * kDeg;
+  in.yaw_deg =
+      atan2f(2.0f * (w * z + x * y), 1.0f - 2.0f * (y * y + z * z)) * kDeg;
 }
 
 // FILL: get the latest attitude. Returns false when there is none. The Adcs
@@ -243,7 +253,7 @@ bool freshAngle(int i, float &rad) {
   return false;
 }
 
-// Same steps as GimbalAxis::calibrate. Returns nullptr or the failure reason.
+// Returns nullptr or the failure reason.
 const char *measureMotor(int i, ServoMotor &m, int &dir, float &offset) {
   m.enable();
   for (int k = 1; k <= 50; ++k) { // ramp a field at electrical angle 0
@@ -289,7 +299,7 @@ const char *measureMotor(int i, ServoMotor &m, int &dir, float &offset) {
   char b1[16], b2[16], b3[16], b4[16];
   motor[0]->disable();
   motor[1]->disable();
-  printf("\n=== Test 11 SETUP: one motor at a time ===\n");
+  printf("\n=== Gimbal SETUP: one motor at a time ===\n");
   vTaskDelay(pdMS_TO_TICKS(500)); // let both encoder streams start
 
   for (int i = 0; i < 2; ++i) {
@@ -308,10 +318,11 @@ const char *measureMotor(int i, ServoMotor &m, int &dir, float &offset) {
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 
-  printf("\nCopy dir and elec_offset into kX / kY. Both motors are now off.\n"
-         "Move the gimbal by hand to home: those angles are home_deg.\n"
-         "Then type r and tilt it the way you want +offset to go: the hint\n"
-         "gives kY.sign (with kX.sign = +1). Both moves should be equal.\n\n");
+  // puts, not printf: printf here cuts anything past 191 characters
+  puts("\nCopy dir and elec_offset into kX / kY. Both motors are now off.\n"
+       "Move the gimbal by hand to home: those angles are home_deg.\n"
+       "Then type r and tilt it the way you want +offset to go: the hint\n"
+       "gives kY.sign (with kX.sign = +1). Both moves should be equal.\n");
   float base[2] = {0.0f, 0.0f};
   bool have_base = false;
   for (;;) {
@@ -334,8 +345,9 @@ const char *measureMotor(int i, ServoMotor &m, int &dir, float &offset) {
     const float dx = wrapPi(th[0] - base[0]) * kRadToDeg;
     const float dy = wrapPi(th[1] - base[1]) * kRadToDeg;
     printf("X %s deg  Y %s deg   moved since r: X %s  Y %s",
-           fmt(b1, sizeof b1, th[0] * kRadToDeg), fmt(b2, sizeof b2, th[1] * kRadToDeg),
-           fmt(b3, sizeof b3, dx), fmt(b4, sizeof b4, dy));
+           fmt(b1, sizeof b1, th[0] * kRadToDeg),
+           fmt(b2, sizeof b2, th[1] * kRadToDeg), fmt(b3, sizeof b3, dx),
+           fmt(b4, sizeof b4, dy));
     if (fabsf(dx) > 5.0f) {
       printf("  -> kY.sign = %s", dx * dy > 0.0f ? "+1" : "-1");
       if (fabsf(fabsf(dx) - fabsf(dy)) > 0.2f * fabsf(dx)) {
@@ -351,8 +363,9 @@ bool settingsFilled() {
   for (const MotorSettings *m : {&kX, &kY}) {
     if (m->home_deg == kNotSet || m->elec_offset == kNotSet ||
         (m->dir != 1 && m->dir != -1) || (m->sign != 1 && m->sign != -1)) {
-      printf("[Gimbal] k%s is not filled in (home_deg, sign, dir, elec_offset)\n",
-             m->name);
+      printf(
+          "[Gimbal] k%s is not filled in (home_deg, sign, dir, elec_offset)\n",
+          m->name);
       ok = false;
     }
   }
@@ -451,7 +464,8 @@ void controlTask(void *arg) {
 
     if (kUseAdcsInput) {
       GimbalInput in;
-      if (readInput(c.adcs, in) && in.valid && in.timestamp_ms != last_input_ts) {
+      if (readInput(c.adcs, in) && in.valid &&
+          in.timestamp_ms != last_input_ts) {
         last_input_ts = in.timestamp_ms;
         float off = cmd_offset_deg.load();
         if (offsetFromInput(in, off)) {
@@ -462,7 +476,8 @@ void controlTask(void *arg) {
 
     // Ramp the setpoint toward the command
     const float goal =
-        clampf(cmd_offset_deg.load(), -kMaxOffsetDeg, kMaxOffsetDeg) * kDegToRad;
+        clampf(cmd_offset_deg.load(), -kMaxOffsetDeg, kMaxOffsetDeg) *
+        kDegToRad;
     const float step = kRateDegS * kDegToRad * kLoopTicks / configTICK_RATE_HZ;
     for (int i = 0; i < 2; ++i) {
       target[i] += clampf(goal - target[i], -step, step);
@@ -472,7 +487,8 @@ void controlTask(void *arg) {
     // Velocity over >= 5 ms windows, lightly filtered
     if (now - vel_tick >= kVelWindowTicks) {
       for (int i = 0; i < 2; ++i) {
-        const float v = (p[i] - vel_pos[i]) * configTICK_RATE_HZ / (now - vel_tick);
+        const float v =
+            (p[i] - vel_pos[i]) * configTICK_RATE_HZ / (now - vel_tick);
         vel[i] += 0.5f * (v - vel[i]);
         vel_pos[i] = p[i];
       }
@@ -501,10 +517,10 @@ void controlTask(void *arg) {
     for (int i = 0; i < 2; ++i) {
       const float torque = kKp * (target[i] + trim[i] - p[i]) - kKd * vel[i];
       const MotorSettings &m = *set[i];
-      const float uq =
-          clampf(static_cast<float>(m.dir * m.sign) * torque, -kMaxDriveV, kMaxDriveV);
-      const float elec =
-          wrap2Pi(static_cast<float>(m.dir * kPolePairs) * th[i] - m.elec_offset);
+      const float uq = clampf(static_cast<float>(m.dir * m.sign) * torque,
+                              -kMaxDriveV, kMaxDriveV);
+      const float elec = wrap2Pi(
+          static_cast<float>(m.dir * kPolePairs) * th[i] - m.elec_offset);
       motor[i]->setPhaseVoltage(uq, 0.0f, elec);
     }
   }
@@ -512,33 +528,43 @@ void controlTask(void *arg) {
 
 // ---- Console: commands in, status out (printing never delays control) ----
 void printHelp() {
-  printf("\n=== Gimbal Test 11 (1-axis, both motors together) ===\n"
-         "t <deg>  move to home + deg (both motors), limit +/-%d\n"
-         "s        stop: both motors off\n"
-         "g        go: hold where it is, then move to the command\n"
-         "q        pause/resume status printing\n"
-         "h        this help\n\n",
+  // Two calls: printf here cuts anything past 191 characters
+  printf("\n=== Gimbal (1-axis, both motors together) ===\n"
+         "t <deg>  move to home + deg (both motors), limit +/-%d\n",
          static_cast<int>(kMaxOffsetDeg));
+  puts("s        stop: both motors off\n"
+       "g        go: hold where it is, then move to the command\n"
+       "q        pause/resume status printing\n"
+       "l        list files on flash\n"
+       "d <name> send a file as hex (tools/console.html)\n"
+       "h        this help\n");
 }
 
-void consoleTask(void *) {
+void consoleTask(void *arg) {
   static const char *const kStateName[] = {"OFF", "RUN", "PAUSED", "FAULT"};
   char line[32];
   size_t len = 0;
-  bool quiet = false;
+  // Following the ADCS: housekeeping already prints the state, `q` turns this
+  // on
+  bool quiet = static_cast<GimbalControlConfig *>(arg)->adcs != nullptr;
   TickType_t next_print = 0;
   char b1[16], b2[16], b3[16], b4[16];
   printHelp();
   for (;;) {
     char ch;
-    if (debug_uart_getc(ch, pdMS_TO_TICKS(10))) {
+    // While sending a file, one line per pass, so `s` still works at once.
+    // No echo then: an echoed character lands at the start of the next hex
+    // line and corrupts the download.
+    const bool sending = flash_dump_step();
+    if (debug_uart_getc(ch, sending ? 0 : pdMS_TO_TICKS(10))) {
       if (ch == '\r' || ch == '\n') {
         if (len > 0) {
           line[len] = '\0';
           len = 0;
           printf("\n");
           if (line[0] == 't') {
-            const float d = clampf(strtof(line + 1, nullptr), -kMaxOffsetDeg, kMaxOffsetDeg);
+            const float d = clampf(strtof(line + 1, nullptr), -kMaxOffsetDeg,
+                                   kMaxOffsetDeg);
             cmd_offset_deg.store(d);
             printf("command = home %s deg\n", fmt(b1, sizeof b1, d));
           } else if (line[0] == 's') {
@@ -547,18 +573,22 @@ void consoleTask(void *) {
             go_request.store(true);
           } else if (line[0] == 'q') {
             quiet = !quiet;
-          } else {
+          } else if (!flash_command(line)) {
             printHelp();
           }
         }
       } else if ((ch == '\b' || ch == 0x7F) && len > 0) {
         --len;
-        printf("\b \b");
-        fflush(stdout);
+        if (!sending) {
+          printf("\b \b");
+          fflush(stdout);
+        }
       } else if (len < sizeof line - 1 && ch >= ' ') {
         line[len++] = ch;
-        printf("%c", ch);
-        fflush(stdout);
+        if (!sending) {
+          printf("%c", ch);
+          fflush(stdout);
+        }
       }
     }
     const TickType_t now = xTaskGetTickCount();
@@ -566,12 +596,13 @@ void consoleTask(void *) {
       next_print = now + pdMS_TO_TICKS(500);
       const uint8_t s = st_state.load();
       const float px = st_pos_deg[0].load(), py = st_pos_deg[1].load();
-      printf("%s  cmd %s  target %s  X %s  Y %s deg",
-             kStateName[s < 4 ? s : 3], fmt(b1, sizeof b1, cmd_offset_deg.load()),
+      printf("%s  cmd %s  target %s  X %s  Y %s deg", kStateName[s < 4 ? s : 3],
+             fmt(b1, sizeof b1, cmd_offset_deg.load()),
              fmt(b2, sizeof b2, st_target_deg.load()), fmt(b3, sizeof b3, px),
              fmt(b4, sizeof b4, py));
       // Raw encoder angles: what home_deg is compared against
-      printf("  (raw X %s  Y %s)  %s\n", fmt(b1, sizeof b1, angleRad(0) * kRadToDeg),
+      printf("  (raw X %s  Y %s)  %s\n",
+             fmt(b1, sizeof b1, angleRad(0) * kRadToDeg),
              fmt(b2, sizeof b2, angleRad(1) * kRadToDeg), st_reason.load());
     }
   }
@@ -586,14 +617,21 @@ void createGimbalControlTasks(GimbalControlConfig *config) {
   feed[1].enc = config->encoder_y;
   feed[1].name = "Y";
   // Readers and control above the console, so printing never delays control
-  xTaskCreate(encoderReaderTask, "Enc X", 512, &feed[0],
-              tasks::DEFAULT_PRIORITY + 2, nullptr);
-  xTaskCreate(encoderReaderTask, "Enc Y", 512, &feed[1],
-              tasks::DEFAULT_PRIORITY + 2, nullptr);
-  xTaskCreate(controlTask, "Gimbal Ctl", 1024, config,
-              tasks::DEFAULT_PRIORITY + 2, nullptr);
+  bool ok = xTaskCreate(encoderReaderTask, "Enc X", 512, &feed[0],
+                        tasks::DEFAULT_PRIORITY + 2, nullptr) == pdPASS;
+  ok &= xTaskCreate(encoderReaderTask, "Enc Y", 512, &feed[1],
+                    tasks::DEFAULT_PRIORITY + 2, nullptr) == pdPASS;
+  ok &= xTaskCreate(controlTask, "Gimbal Ctl", 1024, config,
+                    tasks::DEFAULT_PRIORITY + 2, nullptr) == pdPASS;
   if (!kSetupMode) { // setup mode prints and reads the terminal itself
-    xTaskCreate(consoleTask, "Gimbal Con", 1024, nullptr,
-                tasks::DEFAULT_PRIORITY, nullptr);
+    ok &= xTaskCreate(consoleTask, "Gimbal Con", 1536, config,
+                      tasks::DEFAULT_PRIORITY, nullptr) == pdPASS;
   }
+  report("Gimbal tasks", ok);
+}
+
+GimbalStatus gimbal_status() {
+  using namespace gimbal_ctl;
+  return {st_state.load(), st_pos_deg[0].load(), st_pos_deg[1].load(),
+          st_reason.load()};
 }

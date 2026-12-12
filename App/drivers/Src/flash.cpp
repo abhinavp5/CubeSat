@@ -22,7 +22,9 @@ constexpr uint32_t kChipEraseMs = 250000; // tCE 200 s
 
 struct Lock {
   SemaphoreHandle_t m;
-  explicit Lock(SemaphoreHandle_t m) : m{m} { xSemaphoreTake(m, portMAX_DELAY); }
+  explicit Lock(SemaphoreHandle_t m) : m{m} {
+    xSemaphoreTake(m, portMAX_DELAY);
+  }
   ~Lock() { xSemaphoreGive(m); }
 };
 } // namespace
@@ -34,9 +36,10 @@ bool W25Q128::init() {
   if (ready_) {
     return true;
   }
-  // ponytail: 1 MHz while debugging the PCB (SCK is a bodge wire); back to
-  // 8 MHz once the JEDEC ID reads EF4018.
-  if (!spi_.init(1000000)) {
+  // 8 MHz (16 MHz PCLK / 2). At 1 MHz the polled transfers were too slow to
+  // keep up with the CM4 (queue full). SCK is a bodge wire on the PCB: if
+  // the JEDEC ID or the mount fails, try 4 MHz.
+  if (!spi_.init(8000000)) {
     return false;
   }
   if (mutex_ == nullptr) {
@@ -141,13 +144,16 @@ bool W25Q128::wait_ready(uint32_t timeout_ms, bool sleep) {
   uint8_t tx[2] = {kReadStatus1, 0};
   uint8_t rx[2] = {};
   while (true) {
+    // Clock first, then status: a task switch between a "busy" read and the
+    // clock check made a long-finished page program look timed out (lfs -5).
+    const bool late = xTaskGetTickCount() - start > limit;
     if (!spi_.read(tx, rx, 2)) {
       return false;
     }
     if ((rx[1] & kStatusBusy) == 0) {
       return true;
     }
-    if (xTaskGetTickCount() - start > limit) {
+    if (late) {
       return false;
     }
     if (sleep) {

@@ -15,12 +15,16 @@ def upload(preset="Debug"):
         ["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(binary)], check=True
     )
     res = subprocess.run(
-    [
-        "STM32_Programmer_CLI",
-        "-c", "port=SWD",
-        "-w", str(binary), "0x08000000",
-        "-v", "-rst",
-    ]
+        [
+            "STM32_Programmer_CLI",
+            "-c",
+            "port=SWD",
+            "-w",
+            str(binary),
+            "0x08000000",
+            "-v",
+            "-rst",
+        ]
     )
     if res.returncode != 0:
         sys.exit(res.returncode)
@@ -29,8 +33,20 @@ def upload(preset="Debug"):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--preset", default="Debug")
+    parser.add_argument(
+        "-t",
+        "--test",
+        type=int,
+        default=0,
+        help="Bench test number. 0 (default) is the whole board",
+    )
+    parser.add_argument(
+        "--nucleo",
+        action="store_true",
+        help="Build for the NUCLEO-G474RE instead of the PCB",
+    )
     args = parser.parse_args()
-    build(args.preset)  # never flash a stale build
+    build(args.preset, test=args.test, nucleo=args.nucleo)  # never flash a stale build
     upload(args.preset)
 
 
